@@ -26,10 +26,11 @@ def _startup():
     from .db import SessionLocal
     s = SessionLocal()
     try:
-        if not s.get(Visit, services.DEMO_VISIT_ID):
-            services.reset_and_seed()
+        exists = s.get(Visit, services.DEMO_VISIT_ID) is not None
     finally:
-        s.close()
+        s.close()  # release the open transaction BEFORE drop_all, or Postgres waits forever on its lock
+    if not exists:
+        services.reset_and_seed()
 
 
 # ---------- schemas ----------
