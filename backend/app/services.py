@@ -1,7 +1,11 @@
+import os
+import re
+import shutil
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import audit
+from . import audit, evidence
 from .models import AuditEntry, ConsentProfile, Finding, Notification, Visit, now_iso
 from .db import Base, engine
 
@@ -37,8 +41,19 @@ def audit_entries_as_dicts(db: Session, visit_id: str) -> list[dict]:
              "prev_hash": r.prev_hash, "entry_hash": r.entry_hash} for r in rows]
 
 
+def clear_uploads() -> None:
+    """Delete evidence files created by the app (only folders named finding_<id>)."""
+    root = evidence.upload_dir()
+    if os.path.isdir(root):
+        for name in os.listdir(root):
+            path = os.path.join(root, name)
+            if os.path.isdir(path) and re.fullmatch(r"finding_\d+", name):
+                shutil.rmtree(path, ignore_errors=True)
+
+
 def reset_and_seed(db: Session | None = None) -> str:
     """Drop everything and recreate the exact demo starting state."""
+    clear_uploads()
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     from .db import SessionLocal
