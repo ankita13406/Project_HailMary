@@ -1,21 +1,44 @@
-// Single place for API calls. Person B: add new calls here so screens stay thin.
-const BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
+// Single place for API calls. Add new calls here so screens stay thin.
+export const BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
+
+async function errorText(res) {
+  try {
+    const body = await res.json();
+    return typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail || body);
+  } catch {
+    return `${res.status} ${res.statusText}`;
+  }
+}
 
 async function req(path, options = {}) {
-  const res = await fetch(`${BASE}${path}`, {
-    headers: { "Content-Type": "application/json" },
-    ...options,
-  });
-  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  const res = await fetch(`${BASE}${path}`, { headers: { "Content-Type": "application/json" }, ...options });
+  if (!res.ok) throw new Error(await errorText(res));
   return res.json();
 }
+
+export const evidenceUrl = (url) => `${BASE}${url}`;
 
 export const api = {
   health: () => req("/health"),
   reset: () => req("/demo/reset", { method: "POST" }),
   visit: (id) => req(`/visits/${id}`),
   updateProfile: (id, body) => req(`/visits/${id}/profile`, { method: "PUT", body: JSON.stringify(body) }),
-  createFinding: (id, body) => req(`/visits/${id}/findings`, { method: "POST", body: JSON.stringify(body) }),
+  // Technician flow: create a draft, upload evidence, then submit (runs the consent policy).
+  createDraft: (id, body) => req(`/visits/${id}/findings`, { method: "POST", body: JSON.stringify({ ...body, submit: false }) }),
+  uploadEvidence: async (findingId, file, kind = "finding_photo", stage = "finding") => {
+    const form = new FormData(); // no Content-Type header: the browser sets the multipart boundary
+    form.append("file", file);
+    form.append("stage", stage);
+    form.append("kind", kind);
+    const res = await fetch(`${BASE}/findings/${findingId}/evidence`, { method: "POST", body: form });
+    if (!res.ok) throw new Error(await errorText(res));
+    return res.json();
+  },
+  submitFinding: (findingId) => req(`/findings/${findingId}/submit`, { method: "POST" }),
+  listEvidence: (findingId) => req(`/findings/${findingId}/evidence`),
+  decisions: (findingId) => req(`/findings/${findingId}/decisions`),
+  advisorReply: (findingId, message, reopen = false) =>
+    req(`/findings/${findingId}/advisor-reply`, { method: "POST", body: JSON.stringify({ message, reopen }) }),
   decide: (findingId, decision, note) =>
     req(`/findings/${findingId}/decision`, { method: "POST", body: JSON.stringify({ decision, note }) }),
   notifications: (id, audience) => req(`/visits/${id}/notifications${audience ? `?audience=${audience}` : ""}`),
