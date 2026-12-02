@@ -1,34 +1,16 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback } from "react";
 import { api } from "./api.js";
+import { useRole, usePolling } from "./hooks.js";
 import ProfileCard from "./components/ProfileCard.jsx";
 import FindingForm from "./components/FindingForm.jsx";
 import FindingsList from "./components/FindingsList.jsx";
+import CustomerView from "./components/CustomerView.jsx";
+import AdvisorView from "./components/AdvisorView.jsx";
+import NotificationFeed from "./components/NotificationFeed.jsx";
+import AuditPanel from "./components/AuditPanel.jsx";
 
 const VISIT = "V-1001";
 const ROLES = ["customer", "technician", "advisor"];
-
-// Role lives in the URL (?role=customer) so you can open three windows side by side for the demo.
-function useRole() {
-  const [role, setRole] = useState(new URLSearchParams(window.location.search).get("role") || "customer");
-  const change = (r) => {
-    const url = new URL(window.location.href);
-    url.searchParams.set("role", r);
-    window.history.replaceState({}, "", url);
-    setRole(r);
-  };
-  return [role, change];
-}
-
-// Poll every 2 seconds. Simple, reliable, looks live in the demo.
-function usePolling(fn, ms = 2000) {
-  const [data, setData] = useState(null);
-  const [error, setError] = useState(null);
-  const run = useCallback(async () => {
-    try { setData(await fn()); setError(null); } catch (e) { setError(e.message); }
-  }, [fn]);
-  useEffect(() => { run(); const t = setInterval(run, ms); return () => clearInterval(t); }, [run, ms]);
-  return { data, error, refresh: run };
-}
 
 export default function App() {
   const [role, setRole] = useRole();
@@ -58,20 +40,18 @@ export default function App() {
       </section>
 
       {!v && <p>Loading...</p>}
-      {v && (
+      {v && role === "customer" && <CustomerView visit={v} onChanged={visit.refresh} />}
+      {v && role === "advisor" && <AdvisorView visit={v} onChanged={visit.refresh} />}
+      {v && role === "technician" && (
         <>
-          {role === "customer" && <ProfileCard visitId={VISIT} profile={v.profile} editable onSaved={visit.refresh} />}
-          {role === "technician" && (
-            <>
-              <ProfileCard visitId={VISIT} profile={v.profile} editable={false} />
-              <FindingForm visitId={VISIT} onDone={visit.refresh} />
-            </>
-          )}
-          {role === "advisor" && <ProfileCard visitId={VISIT} profile={v.profile} editable={false} />}
-          <FindingsList findings={v.findings} role={role} onChanged={visit.refresh} />
-          <p className="note">Next (Day 3): customer approval cards and the advisor alert view.</p>
+          <ProfileCard visitId={VISIT} profile={v.profile} editable={false} />
+          <FindingForm visitId={VISIT} onDone={visit.refresh} />
+          <FindingsList findings={v.findings} role="technician" onChanged={visit.refresh} />
+          <NotificationFeed visitId={VISIT} audience="technician" />
         </>
       )}
+      {v && <AuditPanel visitId={VISIT} demoMode={!!health.data?.demo_mode} />}
+      {v && <p className="note">Next (Day 4): completion proof and the verification report.</p>}
     </div>
   );
 }

@@ -3,23 +3,27 @@ import { api, evidenceUrl } from "../api.js";
 import StatusChip from "./StatusChip.jsx";
 
 // Findings for the visit. Technicians can add photos to a blocked finding and resubmit it.
-export default function FindingsList({ findings, role, onChanged }) {
-  if (!findings.length) return <section className="card"><div className="eyebrow">FINDINGS</div><p className="muted">No findings yet.</p></section>;
+export default function FindingsList({ findings, role, onChanged, title = "FINDINGS", showHistory = false }) {
+  if (!findings.length) return <section className="card"><div className="eyebrow">{title}</div><p className="muted">Nothing here yet.</p></section>;
   return (
     <section className="card">
-      <div className="eyebrow">FINDINGS</div>
-      {findings.map((f) => <FindingRow key={f.id} f={f} role={role} onChanged={onChanged} />)}
+      <div className="eyebrow">{title}</div>
+      {findings.map((f) => <FindingRow key={f.id} f={f} role={role} onChanged={onChanged} showHistory={showHistory} />)}
     </section>
   );
 }
 
-function FindingRow({ f, role, onChanged }) {
+const ACTORS = { customer: "Customer", system: "System", advisor: "Advisor" };
+
+function FindingRow({ f, role, onChanged, showHistory }) {
+  const [history, setHistory] = useState(null);
   const [evidence, setEvidence] = useState(null);
   const [files, setFiles] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   const toggleEvidence = async () => setEvidence(evidence ? null : await api.listEvidence(f.id));
+  const toggleHistory = async () => setHistory(history ? null : await api.decisions(f.id));
 
   const resubmit = async () => {
     setBusy(true); setError("");
@@ -39,6 +43,15 @@ function FindingRow({ f, role, onChanged }) {
       </div>
       <p className="muted">{f.category === "safety" ? "Safety-related" : "Routine"} · {f.photo_count} photo(s) · {f.policy_reason}</p>
       <button className="link" onClick={toggleEvidence}>{evidence ? "Hide evidence" : "Show evidence"}</button>
+      {showHistory && <>{" · "}<button className="link" onClick={toggleHistory}>{history ? "Hide decision history" : "Decision history"}</button></>}
+      {history && (
+        <ul className="history">
+          {history.length === 0 && <li className="muted">No decisions recorded.</li>}
+          {history.map((h) => (
+            <li key={h.id}><b>{ACTORS[h.actor] || h.actor}</b>: {h.decision}{h.amount_inr ? ` ₹${h.amount_inr}` : ""}{h.note ? ` (${h.note})` : ""} <span className="muted">{new Date(h.created_at).toLocaleTimeString()}</span></li>
+          ))}
+        </ul>
+      )}
       {evidence && (
         <div className="thumbs">
           {evidence.length === 0 && <span className="muted">No evidence uploaded.</span>}

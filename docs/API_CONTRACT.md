@@ -1,4 +1,4 @@
-# API contract (v0.2)
+# API contract (v0.3)
 
 Base URL `http://localhost:8000`. JSON everywhere except uploads (multipart). Money = whole rupees (int). Timestamps = ISO-8601 UTC strings.
 ✅ = implemented and tested. 🔜 = planned (owner, target day). Change this file when you change an endpoint.
@@ -11,7 +11,7 @@ Base URL `http://localhost:8000`. JSON everywhere except uploads (multipart). Mo
 - Evidence `stage`/`kind`: stage `finding` -> `finding_photo`, `finding_video`; stage `completion` -> `after_photo`, `removed_part_photo`, `video`
 - Verification status: `Documentation Complete` | `Review Required` | `Additional Approval Required` | `Incomplete Submission`
 - Audit `event_type`: `VISIT_CREATED`, `PROFILE_SET`, `PROFILE_UPDATED`, `FINDING_LOGGED`, `EVIDENCE_ADDED`, `POLICY_EVALUATED`,
-  `CUSTOMER_DECISION`, `ADVISOR_ESCALATION`; 🔜 `COMPLETION_SUBMITTED`, `VERIFICATION_RESULT`, `EXTRA_APPROVAL_REQUESTED`
+  `CUSTOMER_DECISION`, `ADVISOR_ESCALATION`, `ADVISOR_REPLY`, `ADVISOR_FOLLOW_UP`; 🔜 `COMPLETION_SUBMITTED`, `VERIFICATION_RESULT`, `EXTRA_APPROVAL_REQUESTED`
 
 ## ✅ Implemented
 | Method | Path | Purpose |
@@ -25,7 +25,9 @@ Base URL `http://localhost:8000`. JSON everywhere except uploads (multipart). Mo
 | GET | `/findings/{id}/evidence` | List evidence rows with `url` |
 | GET | `/evidence/{id}/file` | The stored file, byte for byte |
 | POST | `/findings/{id}/submit` | Run the consent policy using the evidence actually uploaded. 409 unless `DRAFT`/`BLOCKED_NEEDS_PHOTOS`. |
-| POST | `/findings/{id}/decision` | Customer `APPROVE` / `DECLINE` / `ASK`. 409 if not awaiting a decision |
+| POST | `/findings/{id}/decision` | Customer `APPROVE` / `DECLINE` / `ASK` (`note` = the question, max 500 chars). 409 if not awaiting a decision |
+| GET | `/findings/{id}/decisions` | Decision history: `{actor (customer/system/advisor), decision, amount_inr, note, created_at}` |
+| POST | `/findings/{id}/advisor-reply` | Advisor answers a customer question (`CLARIFICATION_REQUESTED` -> `PENDING_APPROVAL`) or follows up on a declined safety repair (`reopen:true` -> `PENDING_APPROVAL`). Body `{message, reopen}`. 409 if there is nothing to reply to. Notifies the customer, audited. |
 | GET | `/visits/{id}/notifications?audience=` | `customer` / `technician` / `advisor` |
 | GET | `/visits/{id}/audit` | Ordered chain entries |
 | GET | `/visits/{id}/audit/verify` | `{ok, checked, first_bad_seq, reason}` |
@@ -49,6 +51,9 @@ Errors: 404 unknown finding · 409 evidence not allowed in the finding's current
 ### POST /findings/{id}/decision
 Request `{"decision":"DECLINE","note":"optional"}` ->
 `{"finding":{...},"escalated_to_advisor":true,"customer_message":"..."}`
+
+### POST /findings/{id}/advisor-reply
+Request `{"message":"Within the week.","reopen":false}` -> the finding (status `PENDING_APPROVAL` after a question; unchanged `DECLINED` after a follow-up unless `reopen` is true).
 
 ### GET /visits/{id}/audit/verify
 `{"ok":false,"checked":2,"first_bad_seq":3,"reason":"entry content does not match its hash (entry was altered)"}`

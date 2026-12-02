@@ -1,4 +1,5 @@
 import os
+from contextlib import asynccontextmanager
 from typing import Literal, Optional
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
@@ -19,15 +20,11 @@ from .policy import (Category, CustomerDecision, FindingInput, Outcome, Profile,
 
 DEMO_MODE = os.getenv("DEMO_MODE", "1") == "1"
 
-app = FastAPI(title="REPAIRX API", version="0.2.0")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
-
 STATUS_MAP = {Outcome.AUTO_APPROVE: "AUTO_APPROVED",
               Outcome.ASK_CUSTOMER: "PENDING_APPROVAL",
               Outcome.BLOCK_NEEDS_PHOTOS: "BLOCKED_NEEDS_PHOTOS"}
 
 
-@app.on_event("startup")
 def _startup():
     Base.metadata.create_all(engine)
     from .db import SessionLocal
@@ -39,6 +36,15 @@ def _startup():
     if not exists:
         services.reset_and_seed()
 
+
+@asynccontextmanager
+async def lifespan(_app):
+    _startup()
+    yield
+
+
+app = FastAPI(title="REPAIRX API", version="0.3.0", lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 # ---------- schemas ----------
 class ProfileUpdate(BaseModel):
@@ -62,7 +68,12 @@ class FindingCreate(BaseModel):
 
 class DecisionBody(BaseModel):
     decision: Literal["APPROVE", "DECLINE", "ASK"]
-    note: Optional[str] = None
+    note: Optional[str] = Field(default=None, max_length=500)
+
+
+class AdvisorReplyBody(BaseModel):
+    message: str = Field(min_length=1, max_length=500)
+    reopen: bool = False  # only for a declined safety repair: let the customer decide again
 
 
 def finding_dict(f: Finding) -> dict:
@@ -286,9 +297,48 @@ def customer_decision(finding_id: int, body: DecisionBody, db: Session = Depends
         services.append_audit(db, f.visit_id, "ADVISOR_ESCALATION", {"repair_id": f.repair_id})
     if body.decision == "ASK":
         services.notify(db, f.visit_id, "advisor", f"Customer question on {f.repair_id} ({f.title}): {body.note or ''}")
+    # confirmation in the customer's own notification list, so every decision is visibly acknowledged
+    if body.decision == "APPROVE":
+        confirm = f"You approved {f.title} (₹{f.estimated_cost_inr}). The decision is recorded."
+    elif body.decision == "DECLINE":
+        confirm = f"You declined {f.title}." + (" A service advisor will contact you." if f.category == "safety" else "")
+    else:
+        confirm = f"Your question about {f.title} was sent to the service advisor: \u201c{body.note or ''}\u201d"
+    services.notify(db, f.visit_id, "customer", confirm)
     db.commit()
     return {"finding": finding_dict(f), "escalated_to_advisor": fx.escalate_to_advisor,
             "customer_message": fx.customer_message}
+
+
+@app.get("/findings/{finding_id}/decisions")
+def list_decisions(finding_id: int, db: Session = Depends(get_db)):
+    if not db.get(Finding, finding_id):
+        raise HTTPException(404, "finding not found")
+    rows = db.scalars(select(Decision).where(Decision.finding_id == finding_id).order_by(Decision.id)).all()
+    return [{"id": d.id, "actor": d.actor, "decision": d.decision, "amount_inr": d.amount_inr,
+             "note": d.note, "created_at": d.created_at} for d in rows]
+
+
+@app.post("/findings/{finding_id}/advisor-reply")
+def advisor_reply(finding_id: int, body: AdvisorReplyBody, db: Session = Depends(get_db)):
+    """Advisor answers a customer question, or follows up after a declined safety repair."""
+    f = db.get(Finding, finding_id)
+    if not f:
+        raise HTTPException(404, "finding not found")
+    if f.status == "CLARIFICATION_REQUESTED":
+        f.status = "PENDING_APPROVAL"  # the customer can now decide with the answer in hand
+        kind, label = "ADVISOR_REPLY", "REPLY"
+    elif f.status == "DECLINED" and f.category == "safety":
+        kind, label = "ADVISOR_FOLLOW_UP", "REOPENED" if body.reopen else "FOLLOW_UP"
+        if body.reopen:
+            f.status = "PENDING_APPROVAL"
+    else:
+        raise HTTPException(409, f"finding is {f.status}; there is nothing for an advisor to reply to")
+    db.add(Decision(finding_id=f.id, actor="advisor", decision=label, note=body.message))
+    services.append_audit(db, f.visit_id, kind, {"repair_id": f.repair_id, "outcome": label})
+    services.notify(db, f.visit_id, "customer", f"Service advisor on {f.repair_id} ({f.title}): {body.message}")
+    db.commit()
+    return finding_dict(f)
 
 
 @app.get("/visits/{visit_id}/notifications")

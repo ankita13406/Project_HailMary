@@ -36,6 +36,9 @@ export const api = {
   },
   submitFinding: (findingId) => req(`/findings/${findingId}/submit`, { method: "POST" }),
   listEvidence: (findingId) => req(`/findings/${findingId}/evidence`),
+  decisions: (findingId) => req(`/findings/${findingId}/decisions`),
+  advisorReply: (findingId, message, reopen = false) =>
+    req(`/findings/${findingId}/advisor-reply`, { method: "POST", body: JSON.stringify({ message, reopen }) }),
   decide: (findingId, decision, note) =>
     req(`/findings/${findingId}/decision`, { method: "POST", body: JSON.stringify({ decision, note }) }),
   notifications: (id, audience) => req(`/visits/${id}/notifications${audience ? `?audience=${audience}` : ""}`),
