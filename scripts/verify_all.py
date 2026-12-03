@@ -27,7 +27,11 @@ def report(status, name, detail=""):
 
 
 def run(cmd, cwd, env=None, timeout=600):
-    return subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout, shell=IS_WIN and cmd[0] == NPM)
+    # Force UTF-8 for the child process and for reading its output. Without this, Windows pipes use cp1252,
+    # which cannot print the rupee sign used in the check names, and the child crashes.
+    child_env = {**(env if env is not None else os.environ), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+    return subprocess.run(cmd, cwd=cwd, env=child_env, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          timeout=timeout, shell=IS_WIN and cmd[0] == NPM)
 
 
 def last_line(text):
@@ -99,7 +103,8 @@ def main():
         r = run([sys.executable, script], ROOT)
         ok = r.returncode == 0
         fails = [l for l in r.stdout.splitlines() if l.startswith("FAIL")]
-        report("PASS" if ok else "FAIL", f"Day {day} HTTP checks", "; ".join(fails[:3]) if not ok else "")
+        reason = "; ".join(fails[:3]) or last_line(r.stderr) or last_line(r.stdout)   # always show WHY it failed
+        report("PASS" if ok else "FAIL", f"Day {day} HTTP checks", reason if not ok else "")
 
     if not NPM or not os.path.isdir(os.path.join(FRONTEND, "node_modules")):
         print("SKIP  Frontend build and tests (run `npm install` in frontend/ first)")
