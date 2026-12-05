@@ -35,6 +35,9 @@ export default function App() {
       <section className="card status">
         <span><b>API:</b> {health.error ? <span className="bad">unreachable ({health.error})</span> : health.data ? <span className="ok">connected</span> : "checking..."}</span>
         {health.data && <span className="muted"> · AI explanation: {health.data.llm_configured ? "live model" : "template only"}</span>}
+        {health.data && (health.data.image_hashing
+          ? <span className="muted"> · Reused-photo check: on</span>
+          : <span className="bad"> · Reused-photo check: OFF (run pip install -r requirements.txt)</span>)}
         {v && <span className="muted"> · Visit {v.id} · approved extras so far: ₹{v.running_total_inr}</span>}
         <button className="ghost right" onClick={async () => { await api.reset(); visit.refresh(); }}>Reset demo</button>
       </section>

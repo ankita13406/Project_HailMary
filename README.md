@@ -16,12 +16,12 @@ cd frontend && npm install && npm run dev           # http://localhost:5173
 Open three windows for the demo: `http://localhost:5173/?role=customer`, `?role=technician`, `?role=advisor`.
 
 **Settings:** copy `.env.example` to `backend/.env` (never committed). Real environment variables override it.
-**Backend tests** (always green on `main`): `cd backend && pytest -q`  (130 tests)
-**Day checks:** `python scripts/verify_day1.py`, `verify_day2.py`, `verify_day3.py`
+**Backend tests** (always green on `main`): `cd backend && pytest -q`  (153 tests)
+**Day checks:** `python scripts/verify_day1.py` ... `verify_day4.py`, or everything at once: `python scripts/verify_all.py`
 **Frontend tests:** start the API on a throwaway database, then `cd frontend && npm test`. They call Reset, so never point them at data you want to keep.
 **Try the real AI explanation:** set `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` in `backend/.env`, then `cd backend && python ../scripts/try_llm.py`.
 
-## What exists after Day 3
+## What exists after Day 4
 | Piece | File | State |
 |---|---|---|
 | Consent policy engine (pure) | `backend/app/policy.py` | done + tested |
@@ -34,6 +34,10 @@ Open three windows for the demo: `http://localhost:5173/?role=customer`, `?role=
 | Customer approval card (reason, evidence, Approve / Decline with safety confirmation / Ask), decision history | `ApprovalCard.jsx`, `CustomerView.jsx` | done, tested against the live API |
 | Advisor view: customer questions, replies, declined-safety follow-up and reopen | `AdvisorView.jsx`, `advisor-reply` endpoint | done + tested |
 | Live notification feed per role, tamper-evident record panel with Verify and demo Tamper | `NotificationFeed.jsx`, `AuditPanel.jsx` | done + tested |
+| Completion proof: after photo, part details, final cost, technician confirmation; deterministic verification with 4 statuses | `main.py` (`/completion`), `verification.py` | done + tested |
+| Extra approval: a higher final bill or changed work is NOT approved until the customer approves; documents are re-checked afterwards | `/extra-decision`, `ExtraApprovalCard.jsx` | done + tested |
+| Perceptual image hash on upload (reused, resized or re-saved photos), flagged at upload and again at verification | `evidence.py` (Pillow only) | done + tested |
+| Technician completion form, verification panel with the 5 checks, advisor documentation review | `CompletionForm.jsx`, `VerificationPanel.jsx`, `AdvisorView.jsx` | done + tested |
 | Schema, seed, reset (also deletes uploads) | `models.py`, `services.py` | done |
 Docs: `docs/API_CONTRACT.md` (v0.2), `docs/DEMO_AND_TESTS.md` (demo script + the 12 acceptance tests).
 
@@ -54,11 +58,20 @@ Docs: `docs/API_CONTRACT.md` (v0.2), `docs/DEMO_AND_TESTS.md` (demo script + the
 - [ ] Ask -> advisor reply -> the answer appears in the customer's notifications -> customer approves
 - [ ] "Verify record" says intact; "Demo: tamper with entry 3" says altered at entry 3
 
+## Day 4 checklist (gate: all ticked before Day 5)
+- [ ] `pip install -r backend/requirements.txt` done (adds Pillow); the status bar says "Reused-photo check: on"
+- [ ] `pytest -q` shows 153 passed; `python scripts/verify_day4.py` shows ALL CHECKS PASSED
+- [ ] `npm test` in `frontend/` shows 18 passed (API running on a throwaway database)
+- [ ] Technician: completion with no after photo -> "Incomplete Submission" with the reason; add a different photo and resubmit -> "Documentation Complete"
+- [ ] Final cost ₹2,100 against ₹1,800 -> "Additional Approval Required"; the customer window shows "EXTRA APPROVAL NEEDED" with ₹300; approving finishes at "Documentation Complete" and the header total becomes ₹2,100
+- [ ] Reusing the before photo as the after photo, or a resized or re-saved copy -> "Review Required"; a different photo passes
+- [ ] The advisor window lists "DOCUMENTATION REVIEW" items with the reasons
+
 ## Remaining schedule (corrected: today is Wed 2 Dec, deadline Mon 7 Dec)
 | Day | Build | Verify |
 |---|---|---|
 | Wed 2 Dec (today) | Day 3 above | the checklist above |
-| Thu 3 Dec | Completion proof: completion endpoint, verification rules wired in, extra-approval request, technician completion form, perceptual image hashing | tests 7, 8, 9 pass at API level |
+| Thu 3 Dec | Completion proof, verification, extra approval, perceptual hashing (**this is Day 4**) | the Day 4 checklist |
 | Fri 4 Dec | Before/after report screen with print view, one simulation button, all 12 acceptance tests automated. **Feature freeze Friday night.** | 12 of 12 pass twice in a row; a full timed run of the demo script |
 | Sat 5 Dec | Bug fixes only. Three rehearsals, backup screen recording, update deck slides 3 and 6 to match what really works, jury Q&A | recording plays on a second machine |
 | Sun 6 Dec | Final regression on a fresh clone, submission package, **submit by evening** | confirmation screenshot |
@@ -78,7 +91,8 @@ Docs: `docs/API_CONTRACT.md` (v0.2), `docs/DEMO_AND_TESTS.md` (demo script + the
 
 ## Honest limits (say them before the jury asks)
 - Documentation checks do not certify a repair or vehicle safety.
-- Today's duplicate check is exact (SHA-256): it flags identical files only. Perceptual hashing (Day 4) will also catch resized or re-saved copies, but not a retaken photo of the same part.
+- Reused-photo detection uses a perceptual hash: it catches the same photo reused, resized, re-saved or slightly brightened (measured distance 0 to 2 bits against a threshold of 5; different photos measured 20 or more). It does NOT catch a 10% crop (about 12 bits), a rotated copy, or a new photo of the same part, and a dishonest shop can still upload a plausible fake.
+- Verification is a documentation check against what the customer approved. It never certifies a repair or the vehicle's safety. A "Review Required" result has no resolve action yet; the advisor sees it and follows up by phone (future work).
 - Parts catalog and work-order events are simulated.
 - Uploaded files are stored on the disk of the machine running the API (`UPLOAD_DIR`). For the demo, run ONE API and point every window at it.
 - The AI explanation client was tested with mocked provider responses. Only `scripts/try_llm.py` with a real key proves the live provider works. The template fallback is always used when the model fails or breaks a rule.

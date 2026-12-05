@@ -4,18 +4,31 @@ import ProfileCard from "./ProfileCard.jsx";
 import FindingsList from "./FindingsList.jsx";
 import NotificationFeed from "./NotificationFeed.jsx";
 import StatusChip from "./StatusChip.jsx";
+import VerificationPanel from "./VerificationPanel.jsx";
 
 const needsAdvisor = (f) => f.status === "CLARIFICATION_REQUESTED" || (f.status === "DECLINED" && f.category === "safety");
 
 export default function AdvisorView({ visit, onChanged }) {
   const attention = visit.findings.filter(needsAdvisor);
-  const rest = visit.findings.filter((f) => !needsAdvisor(f) && f.status !== "DRAFT");
+  const reviews = visit.findings.filter((f) => f.status === "COMPLETION_REVIEW" || f.status === "EXTRA_DECLINED");
+  const rest = visit.findings.filter((f) => !needsAdvisor(f) && !reviews.includes(f) && f.status !== "DRAFT");
   return (
     <>
       <section className="card">
         <div className="eyebrow">NEEDS YOUR ATTENTION ({attention.length})</div>
         {attention.length === 0 && <p className="muted">No open questions or declined safety repairs.</p>}
         {attention.map((f) => <AttentionItem key={f.id} f={f} onChanged={onChanged} />)}
+      </section>
+      <section className="card">
+        <div className="eyebrow">DOCUMENTATION REVIEW ({reviews.length})</div>
+        {reviews.length === 0 && <p className="muted">No completion documents need review.</p>}
+        {reviews.map((f) => (
+          <div className="attention" key={f.id}>
+            <div className="row between"><b>{f.repair_id} · {f.title}</b><StatusChip status={f.status} /></div>
+            {f.status === "EXTRA_DECLINED" && <p><b>The customer declined the extra charge.</b> Please follow up. The technician can submit a corrected bill.</p>}
+            <VerificationPanel v={f.verification} />
+          </div>
+        ))}
       </section>
       <NotificationFeed visitId={visit.id} audience="advisor" />
       <FindingsList findings={rest} role="advisor" onChanged={onChanged} title="OTHER FINDINGS" showHistory />

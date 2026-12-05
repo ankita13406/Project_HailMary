@@ -11,7 +11,7 @@ Seed: visit `V-1001`, profile = routine auto-approve, safety always asks, replac
 Extra scene to show if time allows: the customer taps **Ask**, the advisor answers, the finding returns to the customer, who approves (tests in `test_api_advisor.py`).
 
 ## The 12 acceptance tests
-| # | Test | Status after Day 3 | Where |
+| # | Test | Status after Day 4 | Where |
 |---|---|---|---|
 | 1 | Routine ₹400 auto-approved | ✅ also with real uploads | `test_policy.py`, `test_api.py`, `test_api_evidence.py` |
 | 2 | Further routine ₹500 auto-approved (total ₹900) | ✅ | same |
@@ -19,11 +19,13 @@ Extra scene to show if time allows: the customer taps **Ask**, the advisor answe
 | 4 | ₹50 safety finding still asks | ✅ | same |
 | 5 | Replacement without a real photo is blocked, allowed after upload | ✅ | `test_api_evidence.py` |
 | 6 | Declining safety alerts an advisor (confirmation step, warning text, advisor screen, follow-up and reopen) | ✅ API and screens | `test_policy.py`, `test_api.py`, `test_api_advisor.py`, `approval.live.test.jsx` |
-| 7 | Missing after photo -> Incomplete Submission | ✅ rules, 🔜 endpoint (Day 4) | `test_verification.py` |
-| 8 | ₹2,100 vs ₹1,800 -> Additional Approval Required (₹300) | ✅ rules, 🔜 endpoint | same |
-| 9 | Duplicate/resized image -> Review Required | ✅ rules + exact-duplicate flag on upload, 🔜 perceptual hashing (Day 4) | `test_verification.py`, `test_api_evidence.py` |
+| 7 | Missing after photo -> Incomplete Submission | ✅ rules and API with real uploads | `test_verification.py`, `test_api_completion.py` |
+| 8 | ₹2,100 vs ₹1,800 -> Additional Approval Required (₹300), customer approves or declines the extra | ✅ rules, API and screens | `test_api_completion.py`, `completion.live.test.jsx` |
+| 9 | Reused, resized or re-saved photo -> Review Required; a different photo passes | ✅ perceptual hash, flagged at upload and at verification | `test_phash.py`, `test_api_completion.py` |
 | 10 | Editing an audit row fails verification at that entry | ✅ | `test_audit.py`, `test_api.py` |
 | 11 | Reset restores exact seed state (and deletes uploads) | ✅ | `test_api.py`, `test_api_evidence.py` |
 | 12 | LLM down/unsafe -> fallback explanation | ✅ client tested with mocked providers, guardrails with 10 golden notes; 🔜 live provider check by Person C (`scripts/try_llm.py`) | `test_llm.py`, `test_golden_notes.py`, `test_explainer.py` |
+
+**Limits to say out loud:** the hash does not catch a 10% crop, a rotated copy or a new photo of the same part; verification checks documents, not the repair.
 
 **Gate for Day 6:** all 12 pass at API level, twice in a row, on the machine you will present from.

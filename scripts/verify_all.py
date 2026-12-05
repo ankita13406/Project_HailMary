@@ -95,7 +95,7 @@ def main():
     p = run([sys.executable, "-m", "pytest", "-q", "-W", "ignore"], BACKEND)
     report("PASS" if p.returncode == 0 else "FAIL", "Backend test suite", last_line(p.stdout))
 
-    for day in (1, 2, 3):
+    for day in (1, 2, 3, 4):
         script = os.path.join(ROOT, "scripts", f"verify_day{day}.py")
         if not os.path.exists(script):
             print(f"SKIP  Day {day} HTTP checks (scripts/verify_day{day}.py missing)")
@@ -133,8 +133,12 @@ def main():
                     report("FAIL", "Temporary API for frontend tests started")
                 else:
                     t = run([NPM, "test"], FRONTEND, env={**os.environ, "VITE_API_URL": "http://localhost:8000"})
-                    tests = [l for l in t.stdout.splitlines() if "Tests" in l and ("passed" in l or "failed" in l)]
-                    report("PASS" if t.returncode == 0 else "FAIL", "Frontend screen tests", (tests[-1].strip() if tests else last_line(t.stdout)))
+                    out = (t.stdout or "") + "\n" + (t.stderr or "")
+                    summary = [l.strip() for l in out.splitlines() if l.strip().startswith("Tests") and ("passed" in l or "failed" in l)]
+                    why = [l.strip() for l in out.splitlines()
+                           if l.strip().startswith(("×", "FAIL")) or "TestingLibraryElementError" in l or "AssertionError" in l or "ECONNREFUSED" in l]
+                    detail = (summary[-1] if summary else last_line(out)) + ("  |  " + "  ;  ".join(why[:3]) if t.returncode != 0 and why else "")
+                    report("PASS" if t.returncode == 0 else "FAIL", "Frontend screen tests", detail)
             finally:
                 api.terminate()
                 try:

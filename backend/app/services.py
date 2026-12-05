@@ -29,9 +29,11 @@ def notify(db: Session, visit_id: str, audience: str, message: str, channel: str
 
 
 def running_total(db: Session, visit_id: str) -> int:
+    """Sum of every amount the customer approved (or the rules auto-approved) in this visit.
+    approved_amount_inr is only ever set on approval, so it stays counted after completion, extra approvals included."""
     rows = db.scalars(select(Finding).where(Finding.visit_id == visit_id,
-                                            Finding.status.in_(["AUTO_APPROVED", "APPROVED"]))).all()
-    return sum(r.approved_amount_inr or 0 for r in rows)
+                                            Finding.approved_amount_inr.is_not(None))).all()
+    return sum(r.approved_amount_inr for r in rows)
 
 
 def audit_entries_as_dicts(db: Session, visit_id: str) -> list[dict]:

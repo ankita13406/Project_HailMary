@@ -37,6 +37,11 @@ export const api = {
   submitFinding: (findingId) => req(`/findings/${findingId}/submit`, { method: "POST" }),
   listEvidence: (findingId) => req(`/findings/${findingId}/evidence`),
   decisions: (findingId) => req(`/findings/${findingId}/decisions`),
+  // Day 4: completion proof, verification result, extra approval
+  submitCompletion: (findingId, body) => req(`/findings/${findingId}/completion`, { method: "POST", body: JSON.stringify(body) }),
+  completion: (findingId) => req(`/findings/${findingId}/completion`),
+  extraDecision: (findingId, decision, note) =>
+    req(`/findings/${findingId}/extra-decision`, { method: "POST", body: JSON.stringify({ decision, note }) }),
   advisorReply: (findingId, message, reopen = false) =>
     req(`/findings/${findingId}/advisor-reply`, { method: "POST", body: JSON.stringify({ message, reopen }) }),
   decide: (findingId, decision, note) =>
