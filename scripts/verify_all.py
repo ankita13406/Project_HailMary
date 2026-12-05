@@ -95,7 +95,7 @@ def main():
     p = run([sys.executable, "-m", "pytest", "-q", "-W", "ignore"], BACKEND)
     report("PASS" if p.returncode == 0 else "FAIL", "Backend test suite", last_line(p.stdout))
 
-    for day in (1, 2, 3, 4):
+    for day in (1, 2, 3, 4, 5):
         script = os.path.join(ROOT, "scripts", f"verify_day{day}.py")
         if not os.path.exists(script):
             print(f"SKIP  Day {day} HTTP checks (scripts/verify_day{day}.py missing)")

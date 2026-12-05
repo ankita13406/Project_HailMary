@@ -72,8 +72,31 @@ Request `{"message":"Within the week.","reopen":false}` -> the finding (status `
 ### GET /visits/{id}/audit/verify
 `{"ok":false,"checked":2,"first_bad_seq":3,"reason":"entry content does not match its hash (entry was altered)"}`
 
+## Day 5: repair record, ETA, simulation
+### GET /visits/{id}/report
+One call for the repair record screen. Read-only. Drafts are not listed.
+```json
+{"visit":{"id":"V-1001","customer_name":"...","vehicle":"..."},"disclaimer":"Documented, not independently certified. ...",
+ "repairs":[{"repair_id":"RX-0001","title":"...","status":"DOCUMENTED","status_label":"Documentation Complete",
+   "approved_amount_inr":1800,"actual_cost_inr":1800,"cost_difference_inr":0,
+   "part":{"manufacturer":"Brand X","part_number":"ABC123"},
+   "before_photos":[{"id":1,"url":"/evidence/1/file","sha256":"..."}],"after_photos":[...],"other_evidence":[...],
+   "decisions":[{"actor":"customer","decision":"APPROVE","amount_inr":1800}],
+   "verification":{"status":"Documentation Complete","checks":{...},"reasons":[...],"extra_authorization_inr":0}}],
+ "totals":{"approved_total_inr":1800,"actual_documented_total_inr":1800,"documented_count":1,"open_count":0},
+ "integrity":{"ok":true,"entries":12,"first_bad_seq":null,"statement":"..."},
+ "eta":{...}}
+```
+`integrity` is recomputed on every call, so a tampered record shows `ok:false` and `first_bad_seq`.
+
+### GET /visits/{id}/eta
+`{"state":"on_track|waiting_customer|delayed|done|no_work","minutes":180,"ready_at":"ISO or null","headline":"On track: about 3 h to finish.","reasons":[...],"simulation":{"part_delayed":false,"customer_slow":false},"note":"An estimate from simple rules, not a promise."}`
+Rules (no AI): per-component workshop minutes (brake pads 180, cabin filter 30, other 90) + 30 min per approval waiting; simulated part delay adds 24 h once (only if a replacement is pending); simulated slow customer adds 120 min (only if someone is waiting).
+
+### POST /visits/{id}/simulate  (DEMO_MODE only, else 403)
+Request `{"event":"part_delayed|part_arrived|customer_slow|customer_replied|clear"}` -> the new ETA. Recorded in the audit chain as `ETA_SIMULATION` and cleared by Reset. Notifies the customer and technician when the estimate changes.
+
 ## 🔜 Planned
-| Method | Path | Owner / day | Notes |
-|---|---|---|---|
-| GET | `/findings/{id}/report` | Day 5 | One call for the before/after report screen (finding + evidence, decisions, completion, verification checks and reasons, audit entries). Can be assembled today from `/visits/{id}`, `/findings/{id}/evidence`, `/findings/{id}/completion` and `/findings/{id}/decisions`. |
-| POST | `/demo/simulate` | Day 5 | `{event:"PART_DELAYED"\|"CUSTOMER_SLOW"}` -> updates an ETA notification. |
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/findings/{id}/dispute` | Not built. Left out on purpose: it is outside the five demo scenes. |

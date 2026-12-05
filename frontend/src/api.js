@@ -46,6 +46,10 @@ export const api = {
     req(`/findings/${findingId}/advisor-reply`, { method: "POST", body: JSON.stringify({ message, reopen }) }),
   decide: (findingId, decision, note) =>
     req(`/findings/${findingId}/decision`, { method: "POST", body: JSON.stringify({ decision, note }) }),
+  // Day 5: repair record report, rules-based ETA, demo simulation buttons
+  report: (id) => req(`/visits/${id}/report`),
+  eta: (id) => req(`/visits/${id}/eta`),
+  simulate: (id, event) => req(`/visits/${id}/simulate`, { method: "POST", body: JSON.stringify({ event }) }),
   notifications: (id, audience) => req(`/visits/${id}/notifications${audience ? `?audience=${audience}` : ""}`),
   audit: (id) => req(`/visits/${id}/audit`),
   verifyAudit: (id) => req(`/visits/${id}/audit/verify`),
