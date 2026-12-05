@@ -13,6 +13,7 @@
 - **Extra approval:** a higher final bill is **not** approved until the customer approves it. Approve: the amount is added, the documents are re-checked. Decline: the advisor is alerted and the technician can submit a corrected bill.
 - **Reused-photo detection:** a perceptual hash catches the same photo reused (for example the before photo as the after photo), resized, re-saved or slightly brightened. It warns at upload and again at verification.
 - **Screens:** technician completion form, a verification panel showing the five checks, the customer's extra-approval card, and an advisor "documentation review" list.
+- **More reliable frontend tests:** several tests now accept a sentence that appears in two places (for example the banner and the notification list). They failed on a slower PC before this fix, although the app was fine. Waits are also longer, but only matter on slow machines.
 - **Safeguards:** the status bar shows "Reused-photo check: on/off" so a missing Pillow cannot silently switch detection off. The Day 1-3 check scripts are now safe on Windows pipes, and `verify_all.py` includes Day 4.
 
 ## Dependencies added
@@ -33,7 +34,7 @@ Save this file as `REPAIRX_Day4_Guide.md` next to `extract_guide.py` and run:
 python extract_guide.py REPAIRX_Day4_Guide.md --force
 git status
 ```
-**Verify:** 28 files changed or added. (Ignore the tool's closing "Expected 32 files": that number is for Day 1.)
+**Verify:** 31 files changed or added. (Ignore the tool's closing "Expected 32 files": that number is for Day 1.)
 
 ### Step 3: install the new dependency
 ```powershell
@@ -2034,8 +2035,12 @@ def main():
                     report("FAIL", "Temporary API for frontend tests started")
                 else:
                     t = run([NPM, "test"], FRONTEND, env={**os.environ, "VITE_API_URL": "http://localhost:8000"})
-                    tests = [l for l in t.stdout.splitlines() if "Tests" in l and ("passed" in l or "failed" in l)]
-                    report("PASS" if t.returncode == 0 else "FAIL", "Frontend screen tests", (tests[-1].strip() if tests else last_line(t.stdout)))
+                    out = (t.stdout or "") + "\n" + (t.stderr or "")
+                    summary = [l.strip() for l in out.splitlines() if l.strip().startswith("Tests") and ("passed" in l or "failed" in l)]
+                    why = [l.strip() for l in out.splitlines()
+                           if l.strip().startswith(("×", "FAIL")) or "TestingLibraryElementError" in l or "AssertionError" in l or "ECONNREFUSED" in l]
+                    detail = (summary[-1] if summary else last_line(out)) + ("  |  " + "  ;  ".join(why[:3]) if t.returncode != 0 and why else "")
+                    report("PASS" if t.returncode == 0 else "FAIL", "Frontend screen tests", detail)
             finally:
                 api.terminate()
                 try:
@@ -2690,11 +2695,11 @@ describe("customer: extra approval when the final bill is higher", () => {
     await rawUpload(d.id, "completion", "after_photo", "after");
     await json(`/findings/${d.id}/completion`, "POST", { ...GOOD, actual_cost_inr: 2100 });
     open("customer");
-    await screen.findByText("EXTRA APPROVAL NEEDED (1)", {}, { timeout: 5000 });
-    expect(screen.getByText("₹300")).toBeTruthy();
-    expect(screen.getByText(/cannot treat this as approved unless you approve it/)).toBeTruthy();
+    await screen.findByText("EXTRA APPROVAL NEEDED (1)", {}, { timeout: 15000 });
+    expect(screen.getAllByText("₹300").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/cannot treat this as approved unless you approve it/).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Approve extra ₹300" }));
-    await waitFor(async () => expect((await finding(d.id)).status).toBe("DOCUMENTED"), { timeout: 5000 });
+    await waitFor(async () => expect((await finding(d.id)).status).toBe("DOCUMENTED"), { timeout: 15000 });
     expect((await finding(d.id)).approved_amount_inr).toBe(2100);
     expect((await api.visit("V-1001")).running_total_inr).toBe(2100);
   });
@@ -2704,9 +2709,9 @@ describe("customer: extra approval when the final bill is higher", () => {
     await rawUpload(d.id, "completion", "after_photo", "after");
     await json(`/findings/${d.id}/completion`, "POST", { ...GOOD, actual_cost_inr: 2100 });
     open("customer");
-    await screen.findByText("EXTRA APPROVAL NEEDED (1)", {}, { timeout: 5000 });
+    await screen.findByText("EXTRA APPROVAL NEEDED (1)", {}, { timeout: 15000 });
     fireEvent.click(screen.getByRole("button", { name: "Decline extra" }));
-    await waitFor(async () => expect((await finding(d.id)).status).toBe("EXTRA_DECLINED"), { timeout: 5000 });
+    await waitFor(async () => expect((await finding(d.id)).status).toBe("EXTRA_DECLINED"), { timeout: 15000 });
     expect((await api.visit("V-1001")).running_total_inr).toBe(1800);
     expect((await api.notifications("V-1001", "advisor")).some((n) => /declined the extra/.test(n.message))).toBe(true);
   });
@@ -2716,20 +2721,20 @@ describe("technician: completion proof form", () => {
   it("an unconfirmed submission without an after photo is reported as incomplete, then completes once fixed", async () => {
     const d = await approvedBrakes();
     open("technician");
-    await screen.findByText("SUBMIT COMPLETION PROOF", {}, { timeout: 5000 });
-    expect(screen.getByText(/No after photo uploaded yet/)).toBeTruthy();
+    await screen.findByText("SUBMIT COMPLETION PROOF", {}, { timeout: 15000 });
+    expect(screen.getAllByText(/No after photo uploaded yet/).length).toBeGreaterThan(0);
     fireEvent.change(screen.getByPlaceholderText("e.g. Brand X"), { target: { value: "Brand X" } });
     fireEvent.change(screen.getByPlaceholderText("e.g. ABC123"), { target: { value: "ABC123" } });
     fireEvent.click(screen.getByRole("button", { name: "Submit completion proof" }));
-    await screen.findByText("Incomplete Submission", {}, { timeout: 5000 });
-    expect(screen.getByText(/Missing mandatory evidence: after_photo/)).toBeTruthy();
+    await screen.findAllByText("Incomplete Submission", {}, { timeout: 15000 });   // form result and findings list
+    expect((await screen.findAllByText(/Missing mandatory evidence: after_photo/)).length).toBeGreaterThan(0);
     expect((await finding(d.id)).status).toBe("COMPLETION_INCOMPLETE");
 
     await rawUpload(d.id, "completion", "after_photo", "after");          // technician adds the photo
     fireEvent.click(screen.getByLabelText(/I confirm the approved work is complete/));
     fireEvent.click(screen.getByRole("button", { name: "Submit completion proof" }));
-    await waitFor(async () => expect((await finding(d.id)).status).toBe("DOCUMENTED"), { timeout: 5000 });
-    await screen.findAllByText("Documentation Complete", {}, { timeout: 5000 });
+    await waitFor(async () => expect((await finding(d.id)).status).toBe("DOCUMENTED"), { timeout: 15000 });
+    await screen.findAllByText("Documentation Complete", {}, { timeout: 15000 });
     expect(screen.getAllByText(/does not inspect the work or certify the repair/).length).toBeGreaterThan(0);
   });
 });
@@ -2740,9 +2745,9 @@ describe("advisor: documentation review", () => {
     await rawUpload(d.id, "completion", "after_photo", "after");
     await json(`/findings/${d.id}/completion`, "POST", { ...GOOD, part_number: "ZZZ999" });
     open("advisor");
-    await screen.findByText("DOCUMENTATION REVIEW (1)", {}, { timeout: 5000 });
-    expect(screen.getByText(/Part number ZZZ999 is not listed/)).toBeTruthy();
-    expect(screen.getByText("Review Required")).toBeTruthy();
+    await screen.findByText("DOCUMENTATION REVIEW (1)", {}, { timeout: 15000 });
+    expect((await screen.findAllByText(/Part number ZZZ999 is not listed/)).length).toBeGreaterThan(0);   // panel and notification
+    expect((await screen.findAllByText("Review Required")).length).toBeGreaterThan(0);
   });
 });
 ```
@@ -3025,3 +3030,186 @@ Extra scene to show if time allows: the customer taps **Ask**, the advisor answe
 
 **Gate for Day 6:** all 12 pass at API level, twice in a row, on the machine you will present from.
 ````
+
+### `frontend/tests/approval.live.test.jsx`
+
+```jsx
+// @vitest-environment jsdom
+import React from "react";
+import { describe, it, expect, beforeEach } from "vitest";
+import { render, screen, waitFor, cleanup, fireEvent } from "@testing-library/react";
+import { api } from "../src/api.js";
+import App from "../src/App.jsx";
+
+const BASE = "http://localhost:8000";
+const BRAKES = { component_code: "BRAKE_PAD_FRONT", title: "Replace front brake pads", technician_note: "Front brake pads worn below service limit.",
+  category: "safety", is_replacement: true, estimated_cost_inr: 1800, photo_count: 2 };
+const create = async (body = BRAKES) => (await fetch(`${BASE}/visits/V-1001/findings`, { method: "POST",
+  headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+const open = (role) => { window.history.replaceState({}, "", `/?role=${role}`); return render(<App />); };
+const status = async (id) => (await api.visit("V-1001")).findings.find((f) => f.id === id).status;
+
+beforeEach(async () => { cleanup(); await api.reset(); });
+
+describe("customer approval card", () => {
+  it("shows reason, cost and Approve / Decline / Ask, and Approve records the decision", async () => {
+    const f = await create();
+    open("customer");
+    await screen.findByText("APPROVAL NEEDED", {}, { timeout: 15000 });
+    expect(screen.getAllByText("Replace front brake pads").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("₹1800").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Safety-related work always needs/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await screen.findByText(/Approved\. The decision has been recorded/, {}, { timeout: 15000 });
+    expect(await status(f.id)).toBe("APPROVED");
+    expect((await api.visit("V-1001")).running_total_inr).toBe(1800);
+  });
+
+  it("declining a safety repair needs a confirmation, warns, and escalates to the advisor", async () => {
+    const f = await create();
+    open("customer");
+    await screen.findByText("APPROVAL NEEDED", {}, { timeout: 15000 });
+    fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+    expect(await status(f.id)).toBe("PENDING_APPROVAL");          // nothing sent yet: confirmation first
+    await screen.findByText(/cannot tell you whether the vehicle is safe to drive/);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm decline" }));
+    await waitFor(async () => expect(await status(f.id)).toBe("DECLINED"), { timeout: 15000 });
+    await screen.findAllByText(/advisor will contact you/, {}, { timeout: 15000 });   // banner and notification list
+    const adv = await api.notifications("V-1001", "advisor");
+    expect(adv.some((n) => /declined safety-related repair/.test(n.message))).toBe(true);
+  });
+
+  it("customer can go back from the decline confirmation without declining", async () => {
+    const f = await create();
+    open("customer");
+    await screen.findByText("APPROVAL NEEDED", {}, { timeout: 15000 });
+    fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Go back" }));
+    expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy();
+    expect(await status(f.id)).toBe("PENDING_APPROVAL");
+  });
+});
+
+describe("ask a question, advisor replies, customer decides", () => {
+  it("full loop across the two roles", async () => {
+    const f = await create();
+    const customer = open("customer");
+    await screen.findByText("APPROVAL NEEDED", {}, { timeout: 15000 });
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    fireEvent.change(screen.getByPlaceholderText("Type your question"), { target: { value: "Is it urgent?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send question" }));
+    await waitFor(async () => expect(await status(f.id)).toBe("CLARIFICATION_REQUESTED"), { timeout: 15000 });
+    // the question box closes and the card confirms what was sent (regression: it used to stay open)
+    await waitFor(() => expect(screen.queryByPlaceholderText("Type your question")).toBeNull(), { timeout: 15000 });
+    await screen.findByText(/Question sent to the service advisor/, {}, { timeout: 15000 });
+    await screen.findByText(/You asked: .Is it urgent\?./, {}, { timeout: 15000 });
+    // and the customer's own notification list confirms it too
+    await screen.findByText(/Your question about Replace front brake pads was sent to the service advisor/, {}, { timeout: 15000 });
+    customer.unmount();
+
+    open("advisor");
+    await screen.findAllByText(/Is it urgent\?/, {}, { timeout: 15000 });          // attention item and notification list
+    fireEvent.change(screen.getByPlaceholderText("Your reply to the customer"), { target: { value: "Yes, within the week." } });
+    fireEvent.click(screen.getByRole("button", { name: "Send reply" }));
+    await waitFor(async () => expect(await status(f.id)).toBe("PENDING_APPROVAL"), { timeout: 15000 });
+    cleanup();
+
+    open("customer");
+    await screen.findAllByText(/Yes, within the week\./, {}, { timeout: 15000 });   // in the notification feed and on the card
+    await screen.findByText(/Advisor:/, {}, { timeout: 15000 });
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    await waitFor(async () => expect(await status(f.id)).toBe("APPROVED"), { timeout: 15000 });
+  });
+
+  it("advisor can log a follow-up and reopen a declined safety repair", async () => {
+    const f = await create();
+    await api.decide(f.id, "DECLINE");
+    open("advisor");
+    await screen.findByText(/Customer declined a safety-related repair/, {}, { timeout: 15000 });
+    fireEvent.change(screen.getByPlaceholderText("Note about your follow-up"), { target: { value: "Called, will rethink." } });
+    fireEvent.click(screen.getByRole("button", { name: "Log follow-up and reopen for customer" }));
+    await waitFor(async () => expect(await status(f.id)).toBe("PENDING_APPROVAL"), { timeout: 15000 });
+  });
+});
+
+describe("tamper-evident record panel", () => {
+  it("verify says intact, the demo tamper button breaks it at entry 3", async () => {
+    await create();
+    open("customer");
+    await screen.findByText("TAMPER-EVIDENT RECORD", {}, { timeout: 15000 });
+    fireEvent.click(screen.getByRole("button", { name: "Verify record" }));
+    await screen.findByText(/Record intact/, {}, { timeout: 15000 });
+    fireEvent.click(screen.getByRole("button", { name: "Demo: tamper with entry 3" }));
+    await screen.findByText(/Record altered at entry 3/, {}, { timeout: 15000 });
+  });
+});
+```
+
+### `frontend/tests/screens.live.test.jsx`
+
+```jsx
+// @vitest-environment jsdom
+import React from "react";
+import { describe, it, expect } from "vitest";
+import { render, screen, waitFor, cleanup, fireEvent } from "@testing-library/react";
+import { api } from "../src/api.js";
+import App from "../src/App.jsx";
+
+describe("screens render against the live API", () => {
+  it("customer view shows the locked safety rule, the limit and API status", async () => {
+    window.history.replaceState({}, "", "/?role=customer");
+    await api.reset();
+    render(<App />);
+    await waitFor(() => expect(screen.getAllByText(/SERVICE CONSENT PROFILE/).length).toBeGreaterThan(0), { timeout: 15000 });
+    expect(screen.getAllByText(/Always ask me/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/fixed/).length).toBeGreaterThan(0);
+    expect(screen.getByDisplayValue("1000")).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByText(/connected/).length).toBeGreaterThan(0));
+    cleanup();
+  });
+  it("customer can change the limit and save it", async () => {
+    window.history.replaceState({}, "", "/?role=customer");
+    await api.reset();
+    render(<App />);
+    const box = await screen.findByLabelText("Spend limit in rupees", {}, { timeout: 15000 });
+    fireEvent.change(box, { target: { value: "700" } });
+    fireEvent.click(screen.getByText("Save profile"));
+    await waitFor(async () => expect((await api.visit("V-1001")).profile.spend_limit_inr).toBe(700), { timeout: 15000 });
+    cleanup();
+  });
+  it("technician view shows the form and lists findings with status chips", async () => {
+    window.history.replaceState({}, "", "/?role=technician");
+    await api.reset();
+    await fetch("http://localhost:8000/visits/V-1001/findings", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ component_code: "BRAKE_PAD_FRONT", title: "Replace front brake pads", technician_note: "Front brake pads worn below service limit.",
+        category: "safety", is_replacement: true, estimated_cost_inr: 1800, photo_count: 2 }) });
+    render(<App />);
+    await waitFor(() => expect(screen.getAllByText(/LOG A FINDING/).length).toBeGreaterThan(0), { timeout: 15000 });
+    await waitFor(() => expect(screen.getAllByText("Needs approval").length).toBeGreaterThan(0), { timeout: 15000 });
+    expect(screen.getAllByText(/Replace front brake pads/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Quick fill:").length).toBeGreaterThan(0);
+    cleanup();
+  });
+  it("advisor view is read-only for the profile", async () => {
+    window.history.replaceState({}, "", "/?role=advisor");
+    render(<App />);
+    await screen.findByText(/Only the customer can change these rules/, {}, { timeout: 15000 });
+    expect(screen.queryByText("Save profile")).toBeNull();
+    cleanup();
+  });
+});
+```
+
+### `frontend/vite.config.js`
+
+```javascript
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+
+export default defineConfig({
+  plugins: [react()],
+  server: { port: 5173 },
+  // `npm test` runs tests/*.test.* against a RUNNING API (see README). They call Reset, so use a dev database.
+  test: { include: ["tests/**/*.test.{js,jsx}"], testTimeout: 60000, fileParallelism: false },
+});
+```

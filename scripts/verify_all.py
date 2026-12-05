@@ -1,4 +1,3 @@
-
 """REPAIRX full verification. Save as scripts/verify_all.py, then run from the repo root with the backend venv active:
     python scripts/verify_all.py
 Runs: backend tests, the Day 1-3 HTTP checks, the frontend build, the frontend screen tests (against its OWN temporary
@@ -134,8 +133,12 @@ def main():
                     report("FAIL", "Temporary API for frontend tests started")
                 else:
                     t = run([NPM, "test"], FRONTEND, env={**os.environ, "VITE_API_URL": "http://localhost:8000"})
-                    tests = [l for l in t.stdout.splitlines() if "Tests" in l and ("passed" in l or "failed" in l)]
-                    report("PASS" if t.returncode == 0 else "FAIL", "Frontend screen tests", (tests[-1].strip() if tests else last_line(t.stdout)))
+                    out = (t.stdout or "") + "\n" + (t.stderr or "")
+                    summary = [l.strip() for l in out.splitlines() if l.strip().startswith("Tests") and ("passed" in l or "failed" in l)]
+                    why = [l.strip() for l in out.splitlines()
+                           if l.strip().startswith(("×", "FAIL")) or "TestingLibraryElementError" in l or "AssertionError" in l or "ECONNREFUSED" in l]
+                    detail = (summary[-1] if summary else last_line(out)) + ("  |  " + "  ;  ".join(why[:3]) if t.returncode != 0 and why else "")
+                    report("PASS" if t.returncode == 0 else "FAIL", "Frontend screen tests", detail)
             finally:
                 api.terminate()
                 try:
