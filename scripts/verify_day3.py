@@ -10,6 +10,9 @@ import time
 import urllib.error
 import urllib.request
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # the rupee sign breaks cp1252 pipes on Windows
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BACKEND = os.path.join(ROOT, "backend")
 PORT = 8767
@@ -46,7 +49,7 @@ def notes(aud):
 
 
 def main():
-    p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-W", "ignore"], cwd=BACKEND, capture_output=True, text=True)
+    p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-W", "ignore"], cwd=BACKEND, capture_output=True, text=True, encoding="utf-8", errors="replace")
     last = (p.stdout.strip().splitlines() or [""])[-1]
     check("pytest suite is green", p.returncode == 0, last)
     print("      " + last)
@@ -115,7 +118,7 @@ def main():
     fe = os.path.join(ROOT, "frontend")
     npm = shutil.which("npm")
     if npm and os.path.isdir(os.path.join(fe, "node_modules")):
-        b = subprocess.run([npm, "run", "build"], cwd=fe, capture_output=True, text=True, shell=(os.name == "nt"))
+        b = subprocess.run([npm, "run", "build"], cwd=fe, capture_output=True, text=True, encoding="utf-8", errors="replace", shell=(os.name == "nt"))
         check("Frontend builds", b.returncode == 0, b.stderr[-200:])
     else:
         print("SKIP  Frontend build (run `npm install` in frontend/ first)")

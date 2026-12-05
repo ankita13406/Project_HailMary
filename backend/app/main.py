@@ -14,15 +14,24 @@ from . import evidence as ev
 from .db import Base, engine, get_db
 from .explainer import explain
 from .llm import get_llm
-from .models import (AuditEntry, ConsentProfile, Decision, Evidence, Finding, Notification, Visit)
+from .models import (AuditEntry, Completion, ConsentProfile, Decision, Evidence, Finding, Notification,
+                     VerificationRecord, Visit)
 from .policy import (Category, CustomerDecision, FindingInput, Outcome, Profile,
                      decision_effects, evaluate)
+from .verification import (PHASH_DUPLICATE_MAX_DISTANCE, ApprovedRepair, CompletionSubmission, VStatus,
+                           hamming_hex, verify_completion)
 
 DEMO_MODE = os.getenv("DEMO_MODE", "1") == "1"
 
 STATUS_MAP = {Outcome.AUTO_APPROVE: "AUTO_APPROVED",
               Outcome.ASK_CUSTOMER: "PENDING_APPROVAL",
               Outcome.BLOCK_NEEDS_PHOTOS: "BLOCKED_NEEDS_PHOTOS"}
+
+# Completion stage: a finding can be (re)submitted for completion from these statuses.
+COMPLETABLE = ("AUTO_APPROVED", "APPROVED", "COMPLETION_INCOMPLETE", "COMPLETION_REVIEW",
+               "ADDITIONAL_APPROVAL_PENDING", "EXTRA_DECLINED")
+STATUS_FOR_VERIFICATION = {VStatus.COMPLETE: "DOCUMENTED", VStatus.REVIEW: "COMPLETION_REVIEW",
+                           VStatus.ADDITIONAL: "ADDITIONAL_APPROVAL_PENDING", VStatus.INCOMPLETE: "COMPLETION_INCOMPLETE"}
 
 
 def _startup():
@@ -71,13 +80,38 @@ class DecisionBody(BaseModel):
     note: Optional[str] = Field(default=None, max_length=500)
 
 
+class CompletionBody(BaseModel):
+    component_code: Optional[str] = Field(default=None, max_length=40)   # defaults to the approved component
+    actual_cost_inr: int = Field(gt=0)
+    part_manufacturer: Optional[str] = Field(default=None, max_length=80)
+    part_number: Optional[str] = Field(default=None, max_length=40)
+    technician_confirmed: bool = False
+
+
+class ExtraDecisionBody(BaseModel):
+    decision: Literal["APPROVE", "DECLINE"]
+    note: Optional[str] = Field(default=None, max_length=500)
+
+
 class AdvisorReplyBody(BaseModel):
     message: str = Field(min_length=1, max_length=500)
     reopen: bool = False  # only for a declined safety repair: let the customer decide again
 
 
-def finding_dict(f: Finding) -> dict:
-    return {"id": f.id, "repair_id": f.repair_id, "visit_id": f.visit_id,
+def verification_dict(v: Optional[VerificationRecord]) -> Optional[dict]:
+    if not v:
+        return None
+    return {"id": v.id, "status": v.status, "reasons": v.reasons, "checks": v.checks,
+            "extra_authorization_inr": v.extra_authorization_inr, "created_at": v.created_at}
+
+
+def latest_verification(db: Session, finding_id: int) -> Optional[VerificationRecord]:
+    return db.scalars(select(VerificationRecord).where(VerificationRecord.finding_id == finding_id)
+                      .order_by(VerificationRecord.id.desc()).limit(1)).first()
+
+
+def finding_dict(f: Finding, verification: Optional[dict] = None) -> dict:
+    return {"verification": verification, "id": f.id, "repair_id": f.repair_id, "visit_id": f.visit_id,
             "component_code": f.component_code, "title": f.title,
             "technician_note": f.technician_note, "category": f.category,
             "is_replacement": f.is_replacement, "estimated_cost_inr": f.estimated_cost_inr,
@@ -89,7 +123,7 @@ def finding_dict(f: Finding) -> dict:
 
 def evidence_dict(e: Evidence, extra: Optional[dict] = None) -> dict:
     d = {"id": e.id, "finding_id": e.finding_id, "stage": e.stage, "kind": e.kind,
-         "filename": e.filename, "sha256": e.sha256, "uploaded_at": e.uploaded_at,
+         "filename": e.filename, "sha256": e.sha256, "phash": e.phash, "uploaded_at": e.uploaded_at,
          "url": f"/evidence/{e.id}/file"}
     if extra:
         d.update(extra)
@@ -140,7 +174,8 @@ def apply_policy(db: Session, f: Finding, visit: Visit, has_photos: bool) -> Non
 # ---------- endpoints ----------
 @app.get("/health")
 def health():
-    return {"status": "ok", "demo_mode": DEMO_MODE, "llm_configured": get_llm() is not None}
+    return {"status": "ok", "demo_mode": DEMO_MODE, "llm_configured": get_llm() is not None,
+            "image_hashing": ev.phash_available()}
 
 
 @app.post("/demo/reset")
@@ -154,7 +189,7 @@ def get_visit(visit_id: str, db: Session = Depends(get_db)):
     return {"id": v.id, "customer_name": v.customer_name, "vehicle": v.vehicle,
             "profile": profile_dict(v.profile),
             "running_total_inr": services.running_total(db, visit_id),
-            "findings": [finding_dict(f) for f in v.findings]}
+            "findings": [finding_dict(f, verification_dict(latest_verification(db, f.id))) for f in v.findings]}
 
 
 @app.put("/visits/{visit_id}/profile")
@@ -199,7 +234,7 @@ def upload_evidence(finding_id: int, file: UploadFile = File(...), stage: str = 
     problem = ev.validate_stage_kind(stage, kind)
     if problem:
         raise HTTPException(422, problem)
-    allowed_status = {"finding": ("DRAFT", "BLOCKED_NEEDS_PHOTOS"), "completion": ("AUTO_APPROVED", "APPROVED")}[stage]
+    allowed_status = {"finding": ("DRAFT", "BLOCKED_NEEDS_PHOTOS"), "completion": COMPLETABLE}[stage]
     if f.status not in allowed_status:
         raise HTTPException(409, f"{stage} evidence cannot be added while the finding is {f.status}")
 
@@ -224,7 +259,17 @@ def upload_evidence(finding_id: int, file: UploadFile = File(...), stage: str = 
         duplicates.append({"evidence_id": t.id, "repair_id": other.repair_id if other else None,
                            "same_finding": t.finding_id == f.id})
 
-    row = Evidence(finding_id=f.id, stage=stage, kind=kind, filename=ev.safe_filename(file.filename), sha256=sha)
+    phash = ev.compute_phash(data) if family == "image" else None
+    # near-duplicate flag: a very similar image already exists (this or another finding)
+    similar = []
+    if phash:
+        for other in db.scalars(select(Evidence).where(Evidence.phash.is_not(None))).all():
+            d = hamming_hex(phash, other.phash)
+            if d <= PHASH_DUPLICATE_MAX_DISTANCE:
+                of = db.get(Finding, other.finding_id)
+                similar.append({"evidence_id": other.id, "repair_id": of.repair_id if of else None,
+                                "stage": other.stage, "distance": d, "same_finding": other.finding_id == f.id})
+    row = Evidence(finding_id=f.id, stage=stage, kind=kind, filename=ev.safe_filename(file.filename), sha256=sha, phash=phash)
     db.add(row)
     db.flush()
     path = ev.storage_path(f.id, row.id, row.filename)
@@ -234,9 +279,9 @@ def upload_evidence(finding_id: int, file: UploadFile = File(...), stage: str = 
     f.photo_count = photo_count(db, f.id)
     services.append_audit(db, f.visit_id, "EVIDENCE_ADDED",
                           {"repair_id": f.repair_id, "evidence_id": row.id, "stage": stage, "kind": kind,
-                           "filename": row.filename, "sha256": sha})
+                           "filename": row.filename, "sha256": sha, "phash": phash})
     db.commit()
-    return evidence_dict(row, {"exact_duplicate_of": duplicates})
+    return evidence_dict(row, {"exact_duplicate_of": duplicates, "similar_images": similar})
 
 
 @app.get("/findings/{finding_id}/evidence")
@@ -273,6 +318,119 @@ def submit_finding(finding_id: int, db: Session = Depends(get_db)):
     apply_policy(db, f, v, has_photos=photo_count(db, f.id) > 0)
     db.commit()
     return finding_dict(f)
+
+
+def run_verification(db: Session, f: Finding, comp: Completion) -> VerificationRecord:
+    """Runs the deterministic Proof-of-Repair rules for the latest completion submission and records the result.
+    It checks DOCUMENTATION against what the customer approved. It never certifies the repair."""
+    comp_evidence = db.scalars(select(Evidence).where(Evidence.finding_id == f.id, Evidence.stage == "completion")).all()
+    earlier = db.scalars(select(Evidence).where(~((Evidence.finding_id == f.id) & (Evidence.stage == "completion")))).all()
+    approved = ApprovedRepair(f.component_code, Category(f.category), f.is_replacement, f.approved_amount_inr)
+    sub = CompletionSubmission(
+        component_code=comp.component_code, actual_cost_inr=comp.actual_cost_inr,
+        technician_confirmed=comp.technician_confirmed, evidence_kinds=frozenset(e.kind for e in comp_evidence),
+        part_number=comp.part_number, part_manufacturer=comp.part_manufacturer,
+        new_image_hashes=tuple(e.phash for e in comp_evidence if e.phash),
+        prior_image_hashes=tuple(e.phash for e in earlier if e.phash))
+    out = verify_completion(approved, sub)
+    rec = VerificationRecord(finding_id=f.id, status=out.status.value, reasons=out.reasons, checks=out.checks,
+                             extra_authorization_inr=out.extra_authorization_inr)
+    db.add(rec)
+    db.flush()
+    f.status = STATUS_FOR_VERIFICATION[out.status]
+    services.append_audit(db, f.visit_id, "VERIFICATION_RESULT",
+                          {"repair_id": f.repair_id, "status": out.status.value, "reasons": len(out.reasons),
+                           "extra_authorization_inr": out.extra_authorization_inr})
+    if out.status == VStatus.COMPLETE:
+        services.notify(db, f.visit_id, "customer",
+                        f"{f.title}: Documentation Complete. The documents match what you approved. This is a documentation check, not an inspection of the work.")
+    elif out.status == VStatus.INCOMPLETE:
+        services.notify(db, f.visit_id, "technician", f"{f.repair_id} completion is incomplete: " + " ".join(out.reasons))
+    elif out.status == VStatus.REVIEW:
+        services.notify(db, f.visit_id, "advisor", f"{f.repair_id} needs review: " + " ".join(out.reasons))
+        services.notify(db, f.visit_id, "technician", f"{f.repair_id} needs review: " + " ".join(out.reasons))
+    else:
+        services.append_audit(db, f.visit_id, "EXTRA_APPROVAL_REQUESTED",
+                              {"repair_id": f.repair_id, "extra_authorization_inr": out.extra_authorization_inr})
+        what = f"an extra \u20b9{out.extra_authorization_inr}" if out.extra_authorization_inr else "a change to the approved work"
+        services.notify(db, f.visit_id, "customer",
+                        f"Your approval is needed for {what} on {f.title}. It is not approved unless you approve it.")
+    return rec
+
+
+@app.post("/findings/{finding_id}/completion")
+def submit_completion(finding_id: int, body: CompletionBody, db: Session = Depends(get_db)):
+    """Technician submits completion details. Completion photos are uploaded first (stage 'completion')."""
+    f = db.get(Finding, finding_id)
+    if not f:
+        raise HTTPException(404, "finding not found")
+    if f.status not in COMPLETABLE:
+        raise HTTPException(409, f"finding is {f.status}; completion can only be submitted for approved work")
+    comp = Completion(finding_id=f.id, component_code=body.component_code or f.component_code,
+                      actual_cost_inr=body.actual_cost_inr, part_manufacturer=(body.part_manufacturer or "").strip() or None,
+                      part_number=(body.part_number or "").strip() or None, technician_confirmed=body.technician_confirmed)
+    db.add(comp)
+    db.flush()
+    services.append_audit(db, f.visit_id, "COMPLETION_SUBMITTED",
+                          {"repair_id": f.repair_id, "component_code": comp.component_code,
+                           "actual_cost_inr": comp.actual_cost_inr, "part_number": comp.part_number,
+                           "technician_confirmed": comp.technician_confirmed})
+    rec = run_verification(db, f, comp)
+    db.commit()
+    return {"finding": finding_dict(f, verification_dict(rec)), "verification": verification_dict(rec),
+            "completion": {"id": comp.id, "actual_cost_inr": comp.actual_cost_inr, "component_code": comp.component_code,
+                           "part_manufacturer": comp.part_manufacturer, "part_number": comp.part_number,
+                           "technician_confirmed": comp.technician_confirmed, "submitted_at": comp.submitted_at}}
+
+
+@app.get("/findings/{finding_id}/completion")
+def get_completion(finding_id: int, db: Session = Depends(get_db)):
+    f = db.get(Finding, finding_id)
+    if not f:
+        raise HTTPException(404, "finding not found")
+    comp = db.scalars(select(Completion).where(Completion.finding_id == f.id).order_by(Completion.id.desc()).limit(1)).first()
+    ev_rows = db.scalars(select(Evidence).where(Evidence.finding_id == f.id, Evidence.stage == "completion").order_by(Evidence.id)).all()
+    return {"finding_id": f.id, "repair_id": f.repair_id, "status": f.status,
+            "approved_amount_inr": f.approved_amount_inr,
+            "completion": None if not comp else {
+                "id": comp.id, "actual_cost_inr": comp.actual_cost_inr, "component_code": comp.component_code,
+                "part_manufacturer": comp.part_manufacturer, "part_number": comp.part_number,
+                "technician_confirmed": comp.technician_confirmed, "submitted_at": comp.submitted_at},
+            "verification": verification_dict(latest_verification(db, f.id)),
+            "evidence": [evidence_dict(e) for e in ev_rows]}
+
+
+@app.post("/findings/{finding_id}/extra-decision")
+def extra_decision(finding_id: int, body: ExtraDecisionBody, db: Session = Depends(get_db)):
+    """Customer approves or declines the extra amount / changed scope found at completion."""
+    f = db.get(Finding, finding_id)
+    if not f:
+        raise HTTPException(404, "finding not found")
+    if f.status != "ADDITIONAL_APPROVAL_PENDING":
+        raise HTTPException(409, f"finding is {f.status}; there is no extra approval waiting")
+    rec = latest_verification(db, f.id)
+    comp = db.scalars(select(Completion).where(Completion.finding_id == f.id).order_by(Completion.id.desc()).limit(1)).first()
+    extra = rec.extra_authorization_inr if rec else 0
+    db.add(Decision(finding_id=f.id, actor="customer", decision="EXTRA_" + body.decision, amount_inr=extra or None, note=body.note))
+    services.append_audit(db, f.visit_id, "EXTRA_DECISION",
+                          {"repair_id": f.repair_id, "decision": body.decision, "extra_authorization_inr": extra})
+    if body.decision == "APPROVE":
+        if extra:
+            f.approved_amount_inr = (f.approved_amount_inr or 0) + extra
+        if comp and comp.component_code != f.component_code:
+            services.append_audit(db, f.visit_id, "SCOPE_CHANGE_APPROVED",
+                                  {"repair_id": f.repair_id, "from": f.component_code, "to": comp.component_code})
+            f.component_code = comp.component_code
+        services.notify(db, f.visit_id, "customer", f"You approved the extra on {f.title}. The decision is recorded.")
+        rec = run_verification(db, f, comp)      # re-check the documents against the new approval
+    else:
+        f.status = "EXTRA_DECLINED"
+        services.notify(db, f.visit_id, "customer", f"You declined the extra on {f.title}. The dealership has been told.")
+        services.notify(db, f.visit_id, "advisor", f"Customer declined the extra \u20b9{extra} on {f.repair_id} ({f.title}). Please follow up.")
+        services.notify(db, f.visit_id, "technician", f"Customer declined the extra on {f.repair_id}. Correct the final cost and submit again.")
+    db.commit()
+    return {"finding": finding_dict(f, verification_dict(latest_verification(db, f.id))),
+            "verification": verification_dict(latest_verification(db, f.id))}
 
 
 @app.post("/findings/{finding_id}/decision")

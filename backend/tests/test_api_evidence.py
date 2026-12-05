@@ -32,7 +32,9 @@ def submit(client, fid):
 
 
 def test_health_reports_llm_not_configured_in_tests(client):
-    assert client.get("/health").json()["llm_configured"] is False
+    h = client.get("/health").json()
+    assert h["llm_configured"] is False
+    assert h["image_hashing"] is True      # Pillow is installed, so the reused-photo check is on
 
 
 def test_draft_is_not_evaluated_and_has_template_explanation(client):

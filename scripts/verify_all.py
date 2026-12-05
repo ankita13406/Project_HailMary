@@ -1,3 +1,4 @@
+
 """REPAIRX full verification. Save as scripts/verify_all.py, then run from the repo root with the backend venv active:
     python scripts/verify_all.py
 Runs: backend tests, the Day 1-3 HTTP checks, the frontend build, the frontend screen tests (against its OWN temporary
@@ -95,7 +96,7 @@ def main():
     p = run([sys.executable, "-m", "pytest", "-q", "-W", "ignore"], BACKEND)
     report("PASS" if p.returncode == 0 else "FAIL", "Backend test suite", last_line(p.stdout))
 
-    for day in (1, 2, 3):
+    for day in (1, 2, 3, 4):
         script = os.path.join(ROOT, "scripts", f"verify_day{day}.py")
         if not os.path.exists(script):
             print(f"SKIP  Day {day} HTTP checks (scripts/verify_day{day}.py missing)")

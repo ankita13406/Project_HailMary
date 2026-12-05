@@ -1,6 +1,11 @@
 import React, { useState } from "react";
 import { api, evidenceUrl } from "../api.js";
 import StatusChip from "./StatusChip.jsx";
+import VerificationPanel from "./VerificationPanel.jsx";
+import CompletionForm from "./CompletionForm.jsx";
+
+// the technician can submit completion proof from these statuses
+const CAN_COMPLETE = ["AUTO_APPROVED", "APPROVED", "COMPLETION_INCOMPLETE", "EXTRA_DECLINED"];
 
 // Findings for the visit. Technicians can add photos to a blocked finding and resubmit it.
 export default function FindingsList({ findings, role, onChanged, title = "FINDINGS", showHistory = false }) {
@@ -60,6 +65,8 @@ function FindingRow({ f, role, onChanged, showHistory }) {
             : <a key={e.id} href={evidenceUrl(e.url)} target="_blank" rel="noreferrer"><img src={evidenceUrl(e.url)} alt={e.filename} /></a>)}
         </div>
       )}
+      <VerificationPanel v={f.verification} />
+      {role === "technician" && CAN_COMPLETE.includes(f.status) && <CompletionForm f={f} onDone={onChanged} />}
       {role === "technician" && f.status === "BLOCKED_NEEDS_PHOTOS" && (
         <div className="row wrap">
           <input type="file" multiple accept="image/jpeg,image/png,image/webp,video/mp4" onChange={(e) => setFiles([...e.target.files])} />
