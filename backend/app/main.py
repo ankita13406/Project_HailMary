@@ -16,6 +16,7 @@ from .explainer import explain
 from .llm import get_llm
 from .models import (AuditEntry, Completion, ConsentProfile, Decision, Evidence, Finding, Notification,
                      VerificationRecord, Visit)
+from .report import router as report_router
 from .policy import (Category, CustomerDecision, FindingInput, Outcome, Profile,
                      decision_effects, evaluate)
 from .verification import (PHASH_DUPLICATE_MAX_DISTANCE, ApprovedRepair, CompletionSubmission, VStatus,
@@ -52,8 +53,9 @@ async def lifespan(_app):
     yield
 
 
-app = FastAPI(title="REPAIRX API", version="0.3.0", lifespan=lifespan)
+app = FastAPI(title="REPAIRX API", version="0.5.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+app.include_router(report_router)   # Day 5: report, ETA, simulation
 
 # ---------- schemas ----------
 class ProfileUpdate(BaseModel):

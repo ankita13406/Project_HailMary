@@ -1,4 +1,4 @@
-import React, { useCallback } from "react";
+import React, { useCallback, useState } from "react";
 import { api } from "./api.js";
 import { useRole, usePolling } from "./hooks.js";
 import ProfileCard from "./components/ProfileCard.jsx";
@@ -8,19 +8,22 @@ import CustomerView from "./components/CustomerView.jsx";
 import AdvisorView from "./components/AdvisorView.jsx";
 import NotificationFeed from "./components/NotificationFeed.jsx";
 import AuditPanel from "./components/AuditPanel.jsx";
+import ReportView from "./components/ReportView.jsx";
+import EtaPanel from "./components/EtaPanel.jsx";
 
 const VISIT = "V-1001";
 const ROLES = ["customer", "technician", "advisor"];
 
 export default function App() {
   const [role, setRole] = useRole();
+  const [showReport, setShowReport] = useState(false);
   const health = usePolling(api.health, 5000);
   const visit = usePolling(useCallback(() => api.visit(VISIT), []));
   const v = visit.data;
 
   return (
     <div className="page">
-      <header>
+      <header className="no-print">
         <div>
           <h1>REPAIRX</h1>
           <p className="tag">Your Car. Your Approval. Your Control.</p>
@@ -32,20 +35,23 @@ export default function App() {
         </div>
       </header>
 
-      <section className="card status">
+      <section className="card status no-print">
         <span><b>API:</b> {health.error ? <span className="bad">unreachable ({health.error})</span> : health.data ? <span className="ok">connected</span> : "checking..."}</span>
         {health.data && <span className="muted"> · AI explanation: {health.data.llm_configured ? "live model" : "template only"}</span>}
         {health.data && (health.data.image_hashing
           ? <span className="muted"> · Reused-photo check: on</span>
           : <span className="bad"> · Reused-photo check: OFF (run pip install -r requirements.txt)</span>)}
         {v && <span className="muted"> · Visit {v.id} · approved extras so far: ₹{v.running_total_inr}</span>}
-        <button className="ghost right" onClick={async () => { await api.reset(); visit.refresh(); }}>Reset demo</button>
+        <button className="ghost right" onClick={() => setShowReport((s) => !s)}>{showReport ? "Back to screens" : "Repair record"}</button>
+        <button className="ghost" onClick={async () => { await api.reset(); visit.refresh(); }}>Reset demo</button>
       </section>
 
       {!v && <p>Loading...</p>}
-      {v && role === "customer" && <CustomerView visit={v} onChanged={visit.refresh} />}
-      {v && role === "advisor" && <AdvisorView visit={v} onChanged={visit.refresh} />}
-      {v && role === "technician" && (
+      {v && showReport && <ReportView visitId={VISIT} />}
+      {v && !showReport && <EtaPanel visitId={VISIT} demoMode={!!health.data?.demo_mode} />}
+      {v && !showReport && role === "customer" && <CustomerView visit={v} onChanged={visit.refresh} />}
+      {v && !showReport && role === "advisor" && <AdvisorView visit={v} onChanged={visit.refresh} />}
+      {v && !showReport && role === "technician" && (
         <>
           <ProfileCard visitId={VISIT} profile={v.profile} editable={false} />
           <FindingForm visitId={VISIT} onDone={visit.refresh} />
@@ -53,8 +59,7 @@ export default function App() {
           <NotificationFeed visitId={VISIT} audience="technician" />
         </>
       )}
-      {v && <AuditPanel visitId={VISIT} demoMode={!!health.data?.demo_mode} />}
-      {v && <p className="note">Next (Day 4): completion proof and the verification report.</p>}
+      {v && !showReport && <AuditPanel visitId={VISIT} demoMode={!!health.data?.demo_mode} />}
     </div>
   );
 }

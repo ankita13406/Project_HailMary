@@ -65,3 +65,16 @@ table.audit tr.tampered td { background:#FFF0EB; }
 .reasons { padding-left:18px; list-style:disc; color:var(--accent-dark); }
 .completion { border-top:1px dashed var(--line); margin-top:10px; padding-top:10px; }
 .amounts { display:flex; gap:28px; flex-wrap:wrap; margin:8px 0; } .price.accent { color:var(--accent-dark); }
+/* ---- Day 5: repair record report, ETA, print ---- */
+.photos { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin:10px 0; }
+.photocol .shot { margin:6px 0; } .photocol img { width:100%; max-height:220px; object-fit:cover; border-radius:8px; border:1px solid var(--line); }
+.photocol figcaption { margin-top:2px; }
+.eta .history { margin:6px 0; }
+@media (max-width: 640px) { .photos { grid-template-columns:1fr; } .page { padding:12px; } }
+@media print {
+  .no-print, .flash { display:none !important; }
+  body { background:#fff; }
+  .page { max-width:none; padding:0; }
+  .card { box-shadow:none; break-inside:avoid; }
+  .photocol img { max-height:180px; }
+}

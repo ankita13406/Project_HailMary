@@ -11,7 +11,7 @@ Seed: visit `V-1001`, profile = routine auto-approve, safety always asks, replac
 Extra scene to show if time allows: the customer taps **Ask**, the advisor answers, the finding returns to the customer, who approves (tests in `test_api_advisor.py`).
 
 ## The 12 acceptance tests
-| # | Test | Status after Day 4 | Where |
+| # | Test | Status after Day 5 | Where |
 |---|---|---|---|
 | 1 | Routine ₹400 auto-approved | ✅ also with real uploads | `test_policy.py`, `test_api.py`, `test_api_evidence.py` |
 | 2 | Further routine ₹500 auto-approved (total ₹900) | ✅ | same |
@@ -29,3 +29,14 @@ Extra scene to show if time allows: the customer taps **Ask**, the advisor answe
 **Limits to say out loud:** the hash does not catch a 10% crop, a rotated copy or a new photo of the same part; verification checks documents, not the repair.
 
 **Gate for Day 6:** all 12 pass at API level, twice in a row, on the machine you will present from.
+
+## Day 5: run the 12 tests as one table
+```
+python scripts/acceptance_12.py        # over real HTTP, temporary database, prints PASS/FAIL per test
+pytest -q tests/test_acceptance_12.py -v   # same 12 as pytest, one test per number
+```
+Gate: **12 of 12, twice in a row**, on the machine you present from. Test 12 in the script uses a server with no model configured (template explanation); the pytest version simulates an unreachable model.
+
+## Scene 5 with the report
+Customer window -> **Repair record**: before and after photos side by side, approved vs actual, the five checks, "Documented, not independently certified", and the integrity line. Then tamper with entry 3 and refresh the record: it now says "altered at entry 3". **Print / save as PDF** uses the browser print dialog (menus and buttons are hidden in print).
+Optional 20 seconds: press **Part delayed** and show the estimate move by 24 hours and the customer being told.
