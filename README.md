@@ -1,99 +1,139 @@
-# REPAIRX prototype (Tek Qubit, Stage 3)
+# REPAIRX
 
-Customer-consent layer for dealership service: approval rules at check-in, evidence-backed repair requests,
-and Proof-of-Repair verification with a tamper-evident audit trail.
+**Your Car. Your Approval. Your Control.**
+
+REPAIRX is a consent-based vehicle repair workflow. The customer sets rules for what a workshop may do without asking. Every repair is explained in plain language with photo evidence. Every approval, cost change and completion proof is recorded in a tamper-evident log, and the customer gets a repair record at the end.
+
+> **REPAIRX documents; it does not certify.** It checks the paperwork against what the customer approved. It does not inspect the vehicle or certify the repair.
+
+Built for the Tek Qubit hackathon (prototype round).
+
+## What it does
+
+| Area | What happens |
+|---|---|
+| **Consent profile** | The customer sets a spend limit and whether routine work is auto-approved. Safety work **always** asks, and this cannot be switched off. |
+| **Findings and evidence** | The technician logs a finding with photos. Each file's SHA-256 is stored. A replacement without a photo is blocked. |
+| **Approval and escalation** | Routine work within the limit is auto-approved. Everything else goes to the customer. Declining a safety item alerts the service advisor. |
+| **Proof of repair** | At completion the rules check the evidence, the cost, the part number and the photos. Result: *Documentation Complete*, *Incomplete Submission*, *Additional Approval Required* or *Review Required*. A final cost above the approved amount needs fresh customer approval. |
+| **Reused-photo check** | Perceptual hashing flags a photo reused from an earlier repair, including a resized copy. |
+| **Audit log** | A hash chain records every event. A verify check fails at the exact entry that was edited. |
+| **Repair record** | Before and after photos, approved versus actual cost, the checks, and who decided what. It can be printed or saved as PDF. |
+| **ETA** | A simple rules-based estimate of the ready time, with demo buttons for "part delayed" and "customer slow". |
 
 ## Run it
-**Without Docker (fastest for development)**
-```bash
-cd backend && python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000          # SQLite file by default
-# second terminal
-cd frontend && npm install && npm run dev           # http://localhost:5173
+
+You need **Git**, **Python 3.10 or newer** and **Node.js 18 or newer** (LTS). Docker is optional.
+
+### 1. Clone
+
+```powershell
+git clone https://github.com/ankita13406/Project_HailMary.git
+cd Project_HailMary
 ```
-**With Docker** (Postgres, as in the final demo): `docker compose up`
-Open three windows for the demo: `http://localhost:5173/?role=customer`, `?role=technician`, `?role=advisor`.
 
-**Settings:** copy `.env.example` to `backend/.env` (never committed). Real environment variables override it.
-**Backend tests** (always green on `main`): `cd backend && pytest -q`  (153 tests)
-**Day checks:** `python scripts/verify_day1.py` ... `verify_day4.py`, or everything at once: `python scripts/verify_all.py`
-**Frontend tests:** start the API on a throwaway database, then `cd frontend && npm test`. They call Reset, so never point them at data you want to keep.
-**Try the real AI explanation:** set `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` in `backend/.env`, then `cd backend && python ../scripts/try_llm.py`.
+If the repo is private, sign in to GitHub with an account that has access.
 
-## What exists after Day 4
-| Piece | File | State |
-|---|---|---|
-| Consent policy engine (pure) | `backend/app/policy.py` | done + tested |
-| Proof-of-Repair verification rules (pure) | `backend/app/verification.py` | done + tested (API endpoint comes Day 4) |
-| Hash-chained audit log (pure) | `backend/app/audit.py` | done + tested |
-| Evidence upload: type check by file bytes, SHA-256, exact-duplicate flag, frozen after submission | `backend/app/evidence.py`, `main.py` | done + tested |
-| AI explanation: guardrails, fallback, provider-agnostic client (Anthropic or Gemini over HTTP) | `explainer.py`, `llm.py` | done + tested with mocked providers; live check by Person C |
-| Technician flow: draft, upload, submit | `main.py` | done + tested |
-| Consent Profile screen, technician finding form with upload, findings list with evidence | `frontend/src` | done, tested against the live API |
-| Customer approval card (reason, evidence, Approve / Decline with safety confirmation / Ask), decision history | `ApprovalCard.jsx`, `CustomerView.jsx` | done, tested against the live API |
-| Advisor view: customer questions, replies, declined-safety follow-up and reopen | `AdvisorView.jsx`, `advisor-reply` endpoint | done + tested |
-| Live notification feed per role, tamper-evident record panel with Verify and demo Tamper | `NotificationFeed.jsx`, `AuditPanel.jsx` | done + tested |
-| Completion proof: after photo, part details, final cost, technician confirmation; deterministic verification with 4 statuses | `main.py` (`/completion`), `verification.py` | done + tested |
-| Extra approval: a higher final bill or changed work is NOT approved until the customer approves; documents are re-checked afterwards | `/extra-decision`, `ExtraApprovalCard.jsx` | done + tested |
-| Perceptual image hash on upload (reused, resized or re-saved photos), flagged at upload and again at verification | `evidence.py` (Pillow only) | done + tested |
-| Technician completion form, verification panel with the 5 checks, advisor documentation review | `CompletionForm.jsx`, `VerificationPanel.jsx`, `AdvisorView.jsx` | done + tested |
-| Schema, seed, reset (also deletes uploads) | `models.py`, `services.py` | done |
-Docs: `docs/API_CONTRACT.md` (v0.2), `docs/DEMO_AND_TESTS.md` (demo script + the 12 acceptance tests).
+### 2. Start the backend (first terminal)
 
-## Day 2 checklist (gate: all ticked before Day 3)
-- [ ] `pytest -q` shows 120 passed and `python scripts/verify_day2.py` shows ALL CHECKS PASSED on all three machines
-- [ ] `npm test` in `frontend/` shows 7 passed (API running on a throwaway database)
-- [ ] Technician window: replacement with no photo shows "Photos needed", then "Auto-approved" after uploading a photo
-- [ ] A text file renamed to `.jpg` is refused with a clear message
-- [ ] Customer window: lowering the limit (for example to 300) makes the next ₹400 routine finding "Needs approval"
-- [ ] Person C: `python ../scripts/try_llm.py` run with a real key; result written down (live model, or the reason it fell back)
-- [ ] Work merged to `main`, which is green
+**Windows (PowerShell):**
+```powershell
+cd backend
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+```
+If PowerShell blocks the activate script, run `Set-ExecutionPolicy -Scope Process Bypass` once and try again.
 
-## Day 3 checklist (gate: all ticked before Day 4)
-- [ ] `pytest -q` shows 130 passed; `python scripts/verify_day3.py` shows ALL CHECKS PASSED
-- [ ] `npm test` in `frontend/` shows 13 passed (API running on a throwaway database)
-- [ ] Customer window: the brake pads show as an approval card with cost, reason and evidence; Approve updates the header total to ₹1,800
-- [ ] Decline on a safety item asks for confirmation, then shows the warning; the advisor window shows it under "Needs your attention"
-- [ ] Ask -> advisor reply -> the answer appears in the customer's notifications -> customer approves
-- [ ] "Verify record" says intact; "Demo: tamper with entry 3" says altered at entry 3
+**macOS / Linux:**
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+```
 
-## Day 4 checklist (gate: all ticked before Day 5)
-- [ ] `pip install -r backend/requirements.txt` done (adds Pillow); the status bar says "Reused-photo check: on"
-- [ ] `pytest -q` shows 153 passed; `python scripts/verify_day4.py` shows ALL CHECKS PASSED
-- [ ] `npm test` in `frontend/` shows 18 passed (API running on a throwaway database)
-- [ ] Technician: completion with no after photo -> "Incomplete Submission" with the reason; add a different photo and resubmit -> "Documentation Complete"
-- [ ] Final cost ₹2,100 against ₹1,800 -> "Additional Approval Required"; the customer window shows "EXTRA APPROVAL NEEDED" with ₹300; approving finishes at "Documentation Complete" and the header total becomes ₹2,100
-- [ ] Reusing the before photo as the after photo, or a resized or re-saved copy -> "Review Required"; a different photo passes
-- [ ] The advisor window lists "DOCUMENTATION REVIEW" items with the reasons
+Check it: open http://localhost:8000/health. It should show `"status":"ok"`. The API documentation is at http://localhost:8000/docs.
 
-## Remaining schedule (corrected: today is Wed 2 Dec, deadline Mon 7 Dec)
-| Day | Build | Verify |
-|---|---|---|
-| Wed 2 Dec (today) | Day 3 above | the checklist above |
-| Thu 3 Dec | Completion proof, verification, extra approval, perceptual hashing (**this is Day 4**) | the Day 4 checklist |
-| Fri 4 Dec | Before/after report screen with print view, one simulation button, all 12 acceptance tests automated. **Feature freeze Friday night.** | 12 of 12 pass twice in a row; a full timed run of the demo script |
-| Sat 5 Dec | Bug fixes only. Three rehearsals, backup screen recording, update deck slides 3 and 6 to match what really works, jury Q&A | recording plays on a second machine |
-| Sun 6 Dec | Final regression on a fresh clone, submission package, **submit by evening** | confirmation screenshot |
-| Mon 7 Dec | Deadline day: buffer only, build nothing | |
+It uses **SQLite** by default, so there is nothing else to install.
 
-**Cut order if you fall behind:** QR receipt, then the simulation button, then PDF download (keep the print view), then perceptual hashing (keep the exact SHA-256 check and change slide 6 to match), then the live LLM (keep the template). Never cut the policy engine, the verification statuses, the audit chain or the tamper test.
+### 3. Start the frontend (second terminal)
 
-## Decisions made (change them on purpose, not by accident)
-1. **Safety work always asks the customer.** It is not a setting. (`policy.py`, rule 2)
-2. **Visit limit is cumulative** and counts only approved amounts (auto or customer). Pending/declined items do not count. Limit is inclusive.
-3. **Verification precedence:** Incomplete Submission > Additional Approval Required > Review Required > Documentation Complete. All reasons are still listed.
-   **Open item:** deck slide 3 says "Review required, completion evidence missing" for the brake pads. The engine returns **Incomplete Submission** for missing mandatory evidence. Align one of them before judges compare.
-4. **One audit chain per visit.** Entry hash covers previous hash, event type, canonical JSON payload and timestamp. Tamper-**evident**, not tamper-proof.
-5. **Money is whole rupees (int).** Never floats (the hash chain needs stable JSON).
-6. **Live updates by 2-second polling,** not websockets.
-7. **Repair ID** `RX-0001` is created with the finding and used everywhere.
+```bash
+cd frontend
+npm install
+npm run dev
+```
 
-## Honest limits (say them before the jury asks)
-- Documentation checks do not certify a repair or vehicle safety.
-- Reused-photo detection uses a perceptual hash: it catches the same photo reused, resized, re-saved or slightly brightened (measured distance 0 to 2 bits against a threshold of 5; different photos measured 20 or more). It does NOT catch a 10% crop (about 12 bits), a rotated copy, or a new photo of the same part, and a dishonest shop can still upload a plausible fake.
-- Verification is a documentation check against what the customer approved. It never certifies a repair or the vehicle's safety. A "Review Required" result has no resolve action yet; the advisor sees it and follows up by phone (future work).
-- Parts catalog and work-order events are simulated.
-- Uploaded files are stored on the disk of the machine running the API (`UPLOAD_DIR`). For the demo, run ONE API and point every window at it.
-- The AI explanation client was tested with mocked provider responses. Only `scripts/try_llm.py` with a real key proves the live provider works. The template fallback is always used when the model fails or breaks a rule.
-- `docker-compose.yml` and the Postgres path were written but not run in the build environment: run `docker compose up` once today and fix anything that surprises you.
+Open http://localhost:5173. The page should show **API: connected**.
+
+### 4. Open the three roles
+
+Open each of these in its own browser window. They update live every 2 seconds.
+
+- Customer: http://localhost:5173/?role=customer
+- Technician: http://localhost:5173/?role=technician
+- Service advisor: http://localhost:5173/?role=advisor
+
+Press **Reset demo** at any time to return to the starting state.
+
+### 5. Try the demo
+
+1. **Customer:** keep the default rules (₹1,000 limit, routine work auto-approved).
+2. **Technician:** log a cabin air filter (₹400, routine) with a photo. It is auto-approved.
+3. **Technician:** log front brake pads (₹1,800, safety) with a photo. It goes to the customer with an explanation.
+4. **Customer:** approve it. (To see escalation instead, decline it and watch the advisor window.)
+5. **Technician:** submit completion with an *after* photo, the part (manufacturer `Brand X`, part number `ABC123`) and the final cost. Try a final cost of `2100` to see **Additional Approval Required** for the extra ₹300.
+6. **Any window:** click **Repair record** for the final record. Use **Verify record**, then the demo tamper button, and verify again to see it fail at the edited entry.
+
+Use real, different photos for before and after. Reusing the same photo is flagged on purpose.
+
+## Check that it works
+
+With the backend virtual environment active, run these from the repository root. Stop the API first (they use their own temporary database):
+
+```bash
+python scripts/acceptance_12.py     # the 12 acceptance tests as one PASS/FAIL table
+python scripts/verify_all.py        # backend tests, HTTP checks, frontend build and tests, safety checks
+```
+
+Expected: `12 of 12 acceptance tests passed` and `ALL CHECKS PASSED` (a warning about uncommitted changes is normal while you are editing).
+
+The backend tests alone: `cd backend && pytest -q`.
+
+## Optional settings
+
+- **PostgreSQL:** set `DATABASE_URL` before starting the API, for example `postgresql+psycopg://USER:PASSWORD@localhost:5432/repairx`. SQLite is the tested default for the demo.
+- **Live AI explanations:** optional. Without a key, REPAIRX uses template explanations and everything still works. To use a language model, set `LLM_PROVIDER`, `LLM_API_KEY` and `LLM_MODEL` as environment variables before starting the API. Never commit a key.
+- **Demo-only buttons** (reset, tamper test, ETA simulation) are on by default. Set `DEMO_MODE=0` to turn them off.
+- **Docker:** `docker compose up` is provided but has **not been tested** on our machines.
+
+## What is real and what is simulated
+
+**Real:** the consent policy engine, evidence upload and SHA-256 hashing, perceptual image hashing, the Proof-of-Repair rules, the hash-chained audit log with its verify check, the approval and escalation flow, and the repair record.
+
+**Simulated for the demo:** the parts catalog (a small fixed list), workshop times in the ETA, the "part delayed" and "customer slow" events, and SMS (shown in a log panel; nothing is sent). The data is a sample customer and vehicle.
+
+## Known limits
+
+- Documentation, not certification: a dishonest workshop can upload misleading photos. REPAIRX records and raises the cost of that; it does not inspect the work.
+- Photo reuse detection catches the same or a resized photo. It does not catch a new photo of the same part.
+- The audit log is **tamper-evident, not tamper-proof**: anyone with database write access could recompute the whole chain. The fix would be to anchor the latest hash somewhere the workshop cannot edit.
+- iPhone HEIC photos are not supported. Switch the camera to "Most Compatible", or use JPEG or PNG.
+- Single sample visit; there is no login. A role switcher stands in for accounts.
+
+## Project layout
+
+```
+backend/    FastAPI app, rules (policy, verification, audit chain), tests
+frontend/   React app (customer, technician, advisor screens, repair record)
+scripts/    verification scripts (verify_all.py, acceptance_12.py)
+docs/       API contract, demo script and the acceptance tests
+```
+
+## Team
+
+- Ankita Dass
+- Sneha
