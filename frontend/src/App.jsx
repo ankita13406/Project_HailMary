@@ -10,6 +10,8 @@ import NotificationFeed from "./components/NotificationFeed.jsx";
 import AuditPanel from "./components/AuditPanel.jsx";
 import ReportView from "./components/ReportView.jsx";
 import EtaPanel from "./components/EtaPanel.jsx";
+import Logo from "./components/Logo.jsx";
+import "./polish.css";
 
 const VISIT = "V-1001";
 const ROLES = ["customer", "technician", "advisor"];
@@ -24,9 +26,12 @@ export default function App() {
   return (
     <div className="page">
       <header className="no-print">
-        <div>
-          <h1>REPAIRX</h1>
-          <p className="tag">Your Car. Your Approval. Your Control.</p>
+        <div className="brand">
+          <Logo />
+          <div>
+            <h1>REPAIRX</h1>
+            <p className="tag">Your Car. Your Approval. Your Control.</p>
+          </div>
         </div>
         <div className="roles">
           {ROLES.map((r) => (
@@ -60,6 +65,7 @@ export default function App() {
         </>
       )}
       {v && !showReport && <AuditPanel visitId={VISIT} demoMode={!!health.data?.demo_mode} />}
+      <footer className="site-foot no-print">REPAIRX · Tek Qubit prototype · demo data is simulated</footer>
     </div>
   );
 }

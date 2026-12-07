@@ -1,0 +1,29 @@
+/* UI polish. Visual only: same colours (they come from the variables in styles.css), same behaviour. */
+.page { animation: rx-fade .35s ease-out both; }
+@keyframes rx-fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+header { padding-bottom: 14px; border-bottom: 3px solid var(--accent); }
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand h1 { line-height: 1; }
+.logo { flex: none; filter: drop-shadow(0 2px 4px rgba(0,0,0,.18)); }
+
+.card { transition: box-shadow .2s ease, transform .2s ease; }
+.card:hover { box-shadow: 0 6px 18px rgba(0,0,0,.09); }
+.eyebrow { display: inline-block; border-left: 3px solid var(--accent); padding-left: 8px; }
+
+.roles button, button.primary, button.ghost, button.outline { transition: background .15s ease, color .15s ease, transform .1s ease, box-shadow .15s ease; }
+.roles button:hover:not(.active) { background: #EDEEF0; }
+button.primary:hover:not(:disabled) { background: var(--accent-dark); }
+button.ghost:hover:not(:disabled) { background: #FFF5F1; }
+button:active:not(:disabled) { transform: translateY(1px); }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px solid rgba(214, 74, 31, .35); outline-offset: 2px; }
+
+.chip { letter-spacing: .3px; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.price { letter-spacing: .3px; }
+.thumbs img, .photocol img { transition: transform .2s ease; }
+.thumbs img:hover, .photocol img:hover { transform: scale(1.03); }
+
+.site-foot { margin: 24px 0 8px; padding-top: 12px; border-top: 1px solid var(--line); text-align: center; color: var(--muted); font-size: 13px; }
+
+@media (max-width: 640px) { header { flex-direction: column; align-items: flex-start; gap: 10px; } .roles button { margin: 0 8px 0 0; } }
+@media (prefers-reduced-motion: reduce) { .page { animation: none; } * { transition: none !important; } }
